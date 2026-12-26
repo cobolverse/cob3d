@@ -63,6 +63,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     await page.waitForTimeout(2500);
     await show(page, `cob3d-${name}`);
     const look = await page.evaluate(() => {
+      window.cob3d.frame();                                       // the canvas is read in the same task as its frame
       const px = window.cob3d.stage.read(), n = px.length / 4;
       let sum = 0, warm = 0;
       for (let i = 0; i < n; i++) { const [r, g, b] = [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]]; sum += r + g + b; if (r > 0.75 && g > 0.5 && b < r * 0.8) warm++; }
@@ -93,7 +94,7 @@ await visit('the GPU draws what the reference renderer draws', { width: 800, hei
     const { light } = await import('./demo/lantern.js');
     const sources = await loadSources(new URL('./cobol/', location.href)), w = 120, h = 68;
     const model = await loadGLTF('./models/Lantern.glb', { textureSize: 128 });
-    const canvas = document.createElement('canvas'), engine = await createEngine(canvas, { sources, size: [w, h], ground: false });
+    const canvas = document.createElement('canvas'), engine = await createEngine(canvas, { sources, size: [w, h], ground: false, direct: false });
     light(engine, model, { drift: 0 }); engine.build(); engine.frame(1.5);
     const gpu = engine.stage.read();
     const core = createCore(sources, { aspect: () => w / h, ground: false }); light(core, model, { drift: 0 });

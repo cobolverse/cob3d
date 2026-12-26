@@ -178,9 +178,11 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
 }
 
 /** The engine on a canvas: createCore, and cobgl's stage to draw it. */
-export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true } = {}) {
+export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true } = {}) {
   sources ??= await loadSources();
-  const stage = createStage(canvas, { books: sources.books, size, ...(pixelRatio ? { pixelRatio } : {}) });
+  // `direct` draws straight on the canvas, with no picture in between to copy at the end. Then stage.read()
+  // has to come in the same task as the frame, before the browser shows it.
+  const stage = createStage(canvas, { books: sources.books, size, direct, ...(pixelRatio ? { pixelRatio } : {}) });
   const aspect = () => { const [w, h] = stage.size; return w > 0 && h > 0 ? w / h : canvas.clientWidth / Math.max(1, canvas.clientHeight); };
   const core = createCore(sources, { ground, sky, aspect });
   const start = performance.now();
