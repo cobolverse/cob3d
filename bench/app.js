@@ -80,10 +80,13 @@ function refreshSets(pick) {
 const setOf = label => sets.find(s => s.label === label)?.data;
 
 async function bundled() {
-  for (const [file, label] of [['results/ci.json', 'CI, latest build (software GPU)'], ['baseline.json', 'Baseline, committed (software GPU)']]) {
+  for (const [file, label] of [['results/ci.json', 'CI, latest build (software GPU)'], ['baseline.json', 'Baseline, committed (software GPU)'], ['results/before.json', 'Before the speedups, Dec 26 (software GPU)']]) {
     try { const r = await fetch(file); if (r.ok) sets.push({ label, data: await r.json() }); } catch {}
   }
-  refreshSets(); render();
+  refreshSets();
+  const before = sets.find(x => x.label.startsWith('Before'));
+  if (before && sets.length > 1) $('against').value = before.label;
+  render();
 }
 
 /* ---------------------------------------------------------------- showing */

@@ -51,6 +51,7 @@ requestAnimationFrame(function tick() { engine.frame(); requestAnimationFrame(ti
 | `engine.L` | SCENE's `LINKAGE SECTION`, as cobgl's JavaScript target has it: the whole scene graph, to read or change |
 | `engine.dials`, `engine.stage.turn(name, value)` | every `VALUE` with an 88 range, such as `EXPOSURE` or `WETNESS`, and a way to turn it without compiling |
 | `createCore(sources)` | everything but the GPU, for tests and for the reference renderer |
+| `createEngine(canvas, { direct, antialias, indexed })` | `direct` (on) draws straight on the canvas, so `engine.stage.read()` has to come in the same task as the frame; `antialias` (off) smooths edges by multisampling; `indexed` (on) draws from the model's list of corners. Off, MESH is called three times a triangle, which SwiftShader runs faster for very dense meshes |
 
 A material of your own is a pixel program that `COPY`s `SHADING`, `LIGHTS` and `AMBIENT`, fills in `SHADE-NORMAL`,
 `ALBEDO`, `METALNESS`, `ROUGHNESS`, `OCCLUSION` and `GLOW`, `PERFORM`s `LIGHT-THE-SURFACE` and `COPY`s `LIGHTING`
@@ -78,17 +79,40 @@ sh site/build.sh _site && npm install --no-save playwright-core@1 && node site/c
 
 ## How fast is it?
 
-[The race](https://cobolverse.github.io/cob3d/compare.html) draws the lantern at 1280 by 720 in cob3d and then in three.js,
-with every frame finished on the GPU before the next, and names the GPU. The frame meter on the demo says what the
-browser can measure: the time between frames, which the screen's refresh rate caps, the GPU's own time where the browser
-gives it, and which GPU it is, saying so when it is a software one.
+[The bench](https://cobolverse.github.io/cob3d/bench/) says where the time goes. Eight scenes each weigh one part of a
+frame: the lantern; an empty frame; every pixel lit by one light, then four; four textures near and far; a sphere of
+262,144 triangles; and 64 boxes with a material each. Each is built for cob3d and for three.js from the same triangles
+and texels, and run one engine at a time in a fresh WebGL context. It keeps the frame time waited for, the GPU's own
+time where the browser gives it, frames back to back and the JavaScript in each frame, as medians with 95% intervals,
+and exports JSON to hold one machine's results against another's. [The race](https://cobolverse.github.io/cob3d/compare.html)
+is the lantern alone, at 1280 by 720.
 
-CI has no graphics card, so its numbers come from SwiftShader, Chrome's software GPU, and each build puts them in its
-summary. On December 26, 2026, at 1280 by 720, cob3d took 63 ms a frame and three.js 18 ms: three.js was about three and a
-half times as fast there. Every pixel of the lantern runs about a hundred lines of COBOL, and reads its textures four
-texels at a time in COBOL where three.js has the GPU's own filtering do it.
+CI has no graphics card, so its numbers come from SwiftShader, Chrome's software GPU. Each build runs the bench, puts the
+table in its summary and on the bench page, and fails if a scene's cob3d ÷ three.js gets clearly worse than
+[`bench/baseline.json`](bench/baseline.json). On December 26, 2026, at 640 by 360 on SwiftShader, before and after the
+speedups in this repository and [cobgl#15](https://github.com/cobolverse/cobgl/pull/15):
 
-Nobody has yet run cob3d on a real graphics card and written the numbers down here; open the race on yours.
+| Scene | cob3d ÷ three.js, before | after |
+|---|---|---|
+| The lantern | 3.26× | 0.92× |
+| An empty frame | 17.1× | 1.33× |
+| Every pixel, one light | 2.93× | 0.87× |
+| Every pixel, four lights | 2.35× | 0.77× |
+| Every pixel, four textures | 1.04× | 0.76× |
+| Textures, far away | 1.01× | 0.78× |
+| Many vertices | 3.18× | 1.86× |
+| Many draws | 5.45× | 1.39× |
+
+The race, at 1280 by 720, went from 39.1 ms against three.js's 10.6 ms to 8.2 ms against 9.2 ms. What made the
+difference: textures that are bytes go to the GPU as bytes; a model is drawn from its list of corners, so a shared corner
+is worked out once; materials whose textures are the same size share one GPU program; a texture the model doesn't have
+isn't read; MESH and LIGHTING read each row of a table once; the stage changes only the GL state that differs from the
+pass before; the frame is drawn straight on the canvas; and the demo no longer asks its canvas for an antialiased
+context before the engine does, which had made cob3d draw the race 4× multisampled.
+
+A software GPU is not a graphics card, and the two engines don't slow down by the same amount on one: on SwiftShader,
+reading a texture in COBOL costs about what the GPU's own filtering costs, and on a graphics card it costs more. Run the
+bench on yours and keep the JSON; the bench page holds it against CI's.
 
 ## Credits
 
