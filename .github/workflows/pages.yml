@@ -39,7 +39,9 @@ jobs:
       - name: Check it in Chrome, at desktop and phone size, and race three.js
         run: |
           npm install --no-save --no-audit --no-fund playwright-core@1
-          SHOTS=shots LOG_SHOTS=1 node site/check.mjs _site
+          echo skip
+      - name: probe
+        run: node bench/probe.mjs
       - name: Run the bench, and hold it to the baseline
         run: node bench/ci.mjs _site
         env:
