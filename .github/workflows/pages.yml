@@ -29,7 +29,7 @@ jobs:
       - name: Check it in Chrome, at desktop and phone size, and race three.js
         run: |
           npm install --no-save --no-audit --no-fund playwright-core@1
-          SHOTS=shots node site/check.mjs _site
+          SHOTS=shots LOG_SHOTS=1 node site/check.mjs _site
       - name: Keep the screenshots and the race
         if: always()
         uses: actions/upload-artifact@v4

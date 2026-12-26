@@ -11,7 +11,7 @@ import { join, extname, normalize } from 'node:path';
 import assert from 'node:assert/strict';
 
 const require = createRequire(import.meta.url), dir = process.argv[2] || '_site', SHOTS = process.env.SHOTS || 'shots';
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.cob': 'text/plain', '.cpy': 'text/plain', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.cob': 'text/plain', '.cpy': 'text/plain', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.json': 'application/json' };
 let chromium, options = {};
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('playwright-core')); options = { channel: 'chrome' }; }
 await mkdir(SHOTS, { recursive: true });
@@ -26,6 +26,14 @@ const url = `http://localhost:${server.address().port}/`;
 const browser = await chromium.launch({ ...options, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const notes = [];
 let failed = 0;
+
+// A screenshot, small, into the log too, for anyone who can read the log and not the artifacts.
+async function show(page, name) {
+  await page.screenshot({ path: join(SHOTS, `${name}.png`) });
+  if (!process.env.LOG_SHOTS) return;
+  const jpeg = await page.screenshot({ type: 'jpeg', quality: 55, scale: 'css' });
+  console.log(`::group::${name}.jpg`); console.log(`SHOT ${name} ${jpeg.toString('base64')}`); console.log('::endgroup::');
+}
 
 async function visit(name, viewport, path, steps) {
   const page = await browser.newPage({ viewport }), problems = [];
@@ -53,7 +61,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
   await visit(`cob3d on a ${name}`, viewport, 'index.html', async page => {
     await loaded(page);
     await page.waitForTimeout(2500);
-    await page.screenshot({ path: join(SHOTS, `cob3d-${name}.png`) });
+    await show(page, `cob3d-${name}`);
     const look = await page.evaluate(() => {
       const px = window.cob3d.stage.read(), n = px.length / 4;
       let sum = 0, warm = 0;
@@ -72,7 +80,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
       const dial = page.locator('#dials input').first();
       await dial.fill(await dial.getAttribute('max'));
       await page.waitForTimeout(500);
-      await page.screenshot({ path: join(SHOTS, 'cob3d-desk.png') });
+      await show(page, 'cob3d-desk');
     }
   });
 }
@@ -101,7 +109,7 @@ await visit('the GPU draws what the reference renderer draws', { width: 800, hei
 await visit('three.js draws the same scene', { width: 1280, height: 800 }, 'three.html', async page => {
   await page.waitForFunction(() => /three\.js r\d+/.test(document.getElementById('said').textContent) || document.querySelector('#said.bad'), null, { timeout: 120_000 });
   await page.waitForTimeout(2500);
-  await page.screenshot({ path: join(SHOTS, 'three-desktop.png') });
+  await show(page, 'three-desktop');
 });
 
 await visit('the race', { width: 1280, height: 900 }, `compare.html?auto&frames=${process.env.FRAMES || 60}`, async page => {

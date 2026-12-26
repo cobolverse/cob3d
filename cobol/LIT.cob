@@ -112,18 +112,14 @@
 
        COPY SAMPLE REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-BASE==
            ==THE-MAP-W== BY ==BASE-W== ==THE-MAP-H== BY ==BASE-H==
-           ==THE-MAP-R== BY ==BASE-R== ==THE-MAP-G== BY ==BASE-G==
-           ==THE-MAP-B== BY ==BASE-B== ==THE-MAP-A== BY ==BASE-A==.
+           ==THE-MAP-TEXEL== BY ==BASE-TEXEL==.
        COPY SAMPLE REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-ORM==
            ==THE-MAP-W== BY ==ORM-W== ==THE-MAP-H== BY ==ORM-H==
-           ==THE-MAP-R== BY ==ORM-R== ==THE-MAP-G== BY ==ORM-G==
-           ==THE-MAP-B== BY ==ORM-B== ==THE-MAP-A== BY ==ORM-A==.
+           ==THE-MAP-TEXEL== BY ==ORM-TEXEL==.
        COPY SAMPLE REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-BUMP==
            ==THE-MAP-W== BY ==BUMP-W== ==THE-MAP-H== BY ==BUMP-H==
-           ==THE-MAP-R== BY ==BUMP-R== ==THE-MAP-G== BY ==BUMP-G==
-           ==THE-MAP-B== BY ==BUMP-B== ==THE-MAP-A== BY ==BUMP-A==.
+           ==THE-MAP-TEXEL== BY ==BUMP-TEXEL==.
        COPY SAMPLE REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-LAMP==
            ==THE-MAP-W== BY ==LAMP-W== ==THE-MAP-H== BY ==LAMP-H==
-           ==THE-MAP-R== BY ==LAMP-R== ==THE-MAP-G== BY ==LAMP-G==
-           ==THE-MAP-B== BY ==LAMP-B== ==THE-MAP-A== BY ==LAMP-A==.
+           ==THE-MAP-TEXEL== BY ==LAMP-TEXEL==.
        COPY LIGHTING.
