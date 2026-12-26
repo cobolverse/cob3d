@@ -23,10 +23,16 @@ export function hang(model) {
   return nodes;
 }
 
+/** How far back the camera has to be for the whole of something `radius` across to fit, at this aspect. */
+export function backOff(radius, fov, aspect) {
+  const half = Math.min(fov / 2, Math.atan(Math.tan(fov * Math.PI / 360) * aspect) * 180 / Math.PI);
+  return radius / Math.sin(half * Math.PI / 180) * 1.3;
+}
+
 /** Set the scene up on an engine (or a core), and point the camera at it. */
-export function light(engine, model, { drift = 5 } = {}) {
+export function light(engine, model, { drift = 5, aspect = 16 / 9 } = {}) {
   const b = engine.show(model, { nodes: hang(model), lights: LIGHTS });
-  const fov = 38, distance = b.radius / Math.sin(fov * Math.PI / 360) * 1.05;
+  const fov = 38, distance = backOff(b.radius, fov, aspect);
   engine.camera({ lookAt: [b.centre[0], b.centre[1] * 0.92, b.centre[2]], yaw: 205, pitch: 9, distance, fov, drift, near: distance / 200, far: distance * 12, now: true });
   return b;
 }

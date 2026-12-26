@@ -18,6 +18,7 @@ h1 { font: 700 clamp(2.2rem, 6vw, 4.6rem)/1 var(--display); margin: 0; letter-sp
 .lead { margin: .9rem 0 0; color: var(--fg); text-shadow: 0 1px 8px #000; max-width: 34rem; }
 .said { margin: .7rem 0 0; font: .85rem var(--mono); color: var(--dim); min-height: 1.3em; }
 .said.bad { color: #ffb4a8; background: #4a1410cc; padding: .5rem .7rem; pointer-events: auto; white-space: pre-wrap; }
+.desk[hidden] { display: none; }
 .desk { grid-area: desk; margin: clamp(.75rem, 2vw, 1.5rem); background: var(--glass); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; min-height: 0; max-height: calc(100svh - 9rem); }
 .tabs { display: flex; gap: 1.2rem; padding: .6rem 1rem 0; border-bottom: 1px solid var(--line); }
 .tab { font: .95rem var(--body); color: var(--dim); background: none; border: 0; border-bottom: 2px solid transparent; padding: .4rem 0 .5rem; cursor: pointer; }

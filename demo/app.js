@@ -1,7 +1,7 @@
 // The demo page: the lantern at dusk, drawn by cob3d.
 import { createEngine, loadGLTF, loadSources, orbit, PROGRAMS, BOOKS } from '../src/cob3d.js';
 import { createMeter, bench, describe } from '../src/meter.js';
-import { light } from './lantern.js';
+import { light, backOff } from './lantern.js';
 
 const q = new URLSearchParams(location.search);
 const said = document.getElementById('said'), canvas = document.getElementById('view');
@@ -13,7 +13,9 @@ async function start() {
   const t0 = performance.now();
   const [sources, model] = await Promise.all([loadSources(new URL('../cobol/', import.meta.url)), loadGLTF(new URL('../models/Lantern.glb', import.meta.url), { textureSize: Number(q.get('tex')) || 1024 })]);
   const engine = await createEngine(canvas, { sources, size, ground: q.get('ground') !== '0', sky: q.get('sky') !== '0' });
-  light(engine, model, { drift: q.has('still') ? 0 : 5 });
+  const aspect = () => (size ? size[0] / size[1] : canvas.clientWidth / Math.max(1, canvas.clientHeight)) || 16 / 9;
+  const box = light(engine, model, { drift: q.has('still') ? 0 : 5, aspect: aspect() });
+  addEventListener('resize', () => engine.camera({ distance: backOff(box.radius, 38, aspect()) }));
   const built = engine.build();
   const lines = Object.values(sources.programs).concat(Object.values(sources.books)).reduce((n, s) => n + s.split('\n').filter(l => l.trim()).length, 0);
   say(`${lines.toLocaleString('en')} lines of COBOL compiled to ${built.compiled} GPU programs, and a ${engine.counts.triangles.toLocaleString('en')}-triangle model loaded, in ${Math.round(performance.now() - t0)} ms.`);
