@@ -96,7 +96,9 @@ export function cob3dModel(parts, materials) {
       pos.push(g.positions[v * 3], g.positions[v * 3 + 1], g.positions[v * 3 + 2], ni);
       for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], g.positions[v * 3 + c]); hi[c] = Math.max(hi[c], g.positions[v * 3 + c]); }
     }
-    nrm.push(...g.normals); tan.push(...g.tangents); uv.push(...g.uvs);
+    for (const v of g.normals) nrm.push(v);
+    for (const v of g.tangents) tan.push(v);
+    for (const v of g.uvs) uv.push(v);
     nodes[ni].local = { lo, hi };
     for (const i of g.indices) groups[p.material].push(vertexCount + i);
     vertexCount += n;

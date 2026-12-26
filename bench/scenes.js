@@ -103,11 +103,11 @@ function aim(THREE, camera, { lookAt, yaw, pitch, distance }) {
 }
 
 /** cob3d's lights, as three.js has them: its falloff is power / (d² + 1), faded at the reach. */
-function threeLights(THREE, scene, list, nodeOf = () => scene) {
+function threeLights(THREE, scene, list, nodeOf = () => null) {
   return list.map(l => {
     const color = new THREE.Color(...l.tint);
     if (l.kind === 'sun') { const s = new THREE.DirectionalLight(color, l.power); s.position.set(...l.at); scene.add(s); return s; }
-    const p = new THREE.PointLight(color, l.power, l.reach ?? 100, 2); p.position.set(...l.at); nodeOf(l.node).add(p);
+    const p = new THREE.PointLight(color, l.power, l.reach ?? 100, 2); p.position.set(...l.at); ((l.node && nodeOf(l.node)) || scene).add(p);
     return Object.assign(p, { flicker: l.flicker ?? 0, base: l.power });
   });
 }

@@ -42,3 +42,9 @@ test('textures are bytes, and cob3d gets them as n/255', () => {
   const f = asTable(t.BASE);
   assert.equal(f[0], Math.fround(t.BASE[0] / 255));
 });
+
+test('a model of a quarter of a million triangles', () => {
+  const m = cob3dModel([{ name: 'ball', geometry: sphere(1, 256, 512), material: 0 }], [{}]);
+  assert.equal(m.triangleCount, 262144);
+  assert.equal(m.vertexCount, 257 * 513);
+});
