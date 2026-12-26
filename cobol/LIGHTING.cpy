@@ -26,13 +26,19 @@
            COMPUTE F0-G = 0.04 + (ALBEDO-G - 0.04) * METALNESS
            COMPUTE F0-B = 0.04 + (ALBEDO-B - 0.04) * METALNESS
            MOVE 0 TO SUM-R SUM-G SUM-B
-           PERFORM SHINE-ONE-LIGHT VARYING LIGHT-NO FROM 1 BY 1
-                   UNTIL LIGHT-NO > LIGHTS-ON
+           PERFORM SHINE-IF-ON VARYING LIGHT-NO FROM 1 BY 1
+                   UNTIL LIGHT-NO > 4
            PERFORM SKY-ALL-AROUND
            COMPUTE SHADE-R = (SUM-R + GLOW-R) * EXPOSURE
            COMPUTE SHADE-G = (SUM-G + GLOW-G) * EXPOSURE
            COMPUTE SHADE-B = (SUM-B + GLOW-B) * EXPOSURE
            PERFORM DEVELOP-THE-FILM.
+
+      * Four times round, a number the GPU knows as it compiles.
+       SHINE-IF-ON.
+           IF LIGHT-NO <= LIGHTS-ON
+               PERFORM SHINE-ONE-LIGHT
+           END-IF.
 
       * One light: how much reaches the spot, then how much of that
       * the surface sends to the eye.
