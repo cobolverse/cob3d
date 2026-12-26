@@ -26,7 +26,7 @@ export function hang(model) {
 /** Set the scene up on an engine (or a core), and point the camera at it. */
 export function light(engine, model, { drift = 5 } = {}) {
   const b = engine.show(model, { nodes: hang(model), lights: LIGHTS });
-  const fov = 38, distance = b.radius / Math.sin(fov * Math.PI / 360) * 1.05;
+  const fov = 38, distance = b.radius / Math.sin(fov * Math.PI / 360) * 1.3;
   engine.camera({ lookAt: [b.centre[0], b.centre[1] * 0.92, b.centre[2]], yaw: 205, pitch: 9, distance, fov, drift, near: distance / 200, far: distance * 12, now: true });
   return b;
 }

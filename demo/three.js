@@ -40,7 +40,7 @@ async function start() {
   // The camera, framed as lantern.js frames it.
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(gltf.scene), centre = box.getCenter(new THREE.Vector3()), radius = box.getSize(new THREE.Vector3()).length() / 2;
-  const fov = 38, distance = radius / Math.sin(fov * Math.PI / 360) * 1.05, look = new THREE.Vector3(centre.x, centre.y * 0.92, centre.z);
+  const fov = 38, distance = radius / Math.sin(fov * Math.PI / 360) * 1.3, look = new THREE.Vector3(centre.x, centre.y * 0.92, centre.z);
   const camera = new THREE.PerspectiveCamera(fov, 1, distance / 200, distance * 12);
   let yaw = 205; const pitch = 9, drift = q.has('still') || q.has('bench') ? 0 : 5, deg = Math.PI / 180;
   function draw(t, dt = 0) {

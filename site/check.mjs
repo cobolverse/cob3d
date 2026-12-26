@@ -93,17 +93,17 @@ await visit('the GPU draws what the reference renderer draws', { width: 800, hei
     const { light } = await import('./demo/lantern.js');
     const sources = await loadSources(new URL('./cobol/', location.href)), w = 120, h = 68;
     const model = await loadGLTF('./models/Lantern.glb', { textureSize: 128 });
-    const canvas = document.createElement('canvas'), engine = await createEngine(canvas, { sources, size: [w, h] });
+    const canvas = document.createElement('canvas'), engine = await createEngine(canvas, { sources, size: [w, h], ground: false });
     light(engine, model, { drift: 0 }); engine.build(); engine.frame(1.5);
     const gpu = engine.stage.read();
-    const core = createCore(sources, { aspect: () => w / h }); light(core, model, { drift: 0 });
+    const core = createCore(sources, { aspect: () => w / h, ground: false }); light(core, model, { drift: 0 });
     const cpu = draw(core, sources, { width: w, height: h, seconds: 1.5 });
     const diffs = []; for (let i = 0; i < w * h; i++) diffs.push(Math.max(...[0, 1, 2].map(c => Math.abs(Math.min(1, gpu[i * 4 + c]) - Math.min(1, cpu[i * 4 + c])))));
     diffs.sort((a, b) => a - b);
     return { mean: diffs.reduce((a, b) => a + b, 0) / diffs.length, p95: diffs[Math.floor(diffs.length * 0.95)], worst: diffs.at(-1) };
   });
-  notes.push(`GPU against the reference renderer, 120 by 68: mean difference ${got.mean.toFixed(4)}, 95% within ${got.p95.toFixed(4)}, worst ${got.worst.toFixed(3)}.`);
-  assert.ok(got.mean < 0.02 && got.p95 < 0.06, JSON.stringify(got));
+  notes.push(`GPU against the reference renderer, the lantern and the sky, 120 by 68: mean difference ${got.mean.toFixed(4)}, 95% within ${got.p95.toFixed(4)}, worst ${got.worst.toFixed(3)}.`);
+  assert.ok(got.mean < 0.01 && got.p95 < 0.04, JSON.stringify(got));
 });
 
 await visit('three.js draws the same scene', { width: 1280, height: 800 }, 'three.html', async page => {
