@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23ffb35c%22/%3E%3C/svg%3E">
+<title>cob3d bench: where the time goes</title>
+<meta name="description" content="A benchmark for cob3d, the 3D engine written in COBOL, against three.js: eight scenes that each weigh one part of a frame, run on your own GPU.">
+<link rel="stylesheet" href="../demo/style.css">
+<link rel="stylesheet" href="bench.css">
+</head>
+<body>
+<main class="bench">
+  <header>
+    <p class="kicker"><a href="../">cob3d</a> · bench</p>
+    <h1>Where the time goes</h1>
+    <p class="lead">Eight scenes, each built to weigh one part of a frame, drawn by cob3d and by three.js from the same triangles and the same texels, one engine at a time, each in a fresh WebGL context. Run it on your own GPU, keep the results, and hold one set against another.</p>
+  </header>
+
+  <section class="panel" aria-labelledby="setup-h">
+    <h2 id="setup-h">Run</h2>
+    <div class="controls">
+      <label>Size <select id="size"><option value="640x360">640 × 360</option><option value="1280x720" selected>1280 × 720</option><option value="1920x1080">1920 × 1080</option></select></label>
+      <label>Frames a run <select id="frames"><option>30</option><option selected>60</option><option>120</option></select></label>
+      <label>Runs <select id="runs"><option>3</option><option selected>5</option><option>10</option></select></label>
+      <label>Warm-up <select id="warm"><option>5</option><option selected>20</option><option>60</option></select></label>
+    </div>
+    <fieldset class="scenes" id="scenes"><legend>Scenes</legend></fieldset>
+    <fieldset class="scenes" id="options"><legend>cob3d, to try either way on your GPU</legend>
+      <label title="Each material is drawn from the model's list of corners, so the GPU works a shared corner out once. Off: three CALLs of MESH for each triangle."><input type="checkbox" id="indexed" checked> Draw from a list of corners</label>
+      <label title="Draw straight on the canvas. Off: draw a picture, then copy it to the canvas."><input type="checkbox" id="direct" checked> Draw straight on the canvas</label>
+    </fieldset>
+    <div class="actions">
+      <button id="go" type="button" class="primary">Run the bench</button>
+      <button id="stop" type="button" hidden>Stop</button>
+      <button id="save" type="button" disabled>Export JSON</button>
+      <label class="file">Import JSON <input id="load" type="file" accept="application/json,.json" multiple></label>
+    </div>
+    <div class="progress" aria-hidden="true"><div id="bar"></div></div>
+    <p id="said" class="said" role="status">Nothing run yet. A full run at 1280 × 720 takes about a minute on a graphics card.</p>
+    <div class="lanes"><iframe id="lane" title="The engine being measured" tabindex="-1"></iframe></div>
+  </section>
+
+  <section class="panel" aria-labelledby="results-h">
+    <div class="head">
+      <h2 id="results-h">Results</h2>
+      <div class="controls">
+        <label>Show <select id="metric">
+          <option value="frame">Frame, waited for</option><option value="gpu">GPU time</option>
+          <option value="throughput">Frames back to back</option><option value="cpu">JavaScript per frame</option>
+        </select></label>
+        <label>Set <select id="which"></select></label>
+        <label>Against <select id="against"><option value="">nothing</option></select></label>
+      </div>
+    </div>
+    <p id="env" class="env"></p>
+    <figure class="chart">
+      <svg id="chart" role="img" aria-labelledby="chart-cap"></svg>
+      <figcaption id="chart-cap">How many times as long cob3d takes as three.js, scene by scene: the bar is the ratio of the medians, the whisker its 95% interval. Left of the line, cob3d is faster.</figcaption>
+    </figure>
+    <div class="scroll"><table id="table"></table></div>
+  </section>
+
+  <section class="panel notes" aria-labelledby="how-h">
+    <h2 id="how-h">How it measures</h2>
+    <ul>
+      <li><b>Frame, waited for</b>: from handing the frame over to the GPU having finished it. A one-pixel read makes the browser wait for the GPU, so the screen's refresh rate doesn't cap anything.</li>
+      <li><b>GPU time</b>: the GPU's own clock, from <code>EXT_disjoint_timer_query_webgl2</code>. Chrome gives it on most graphics cards; Safari and Firefox often don't, and then this column is empty.</li>
+      <li><b>Frames back to back</b>: a run's frames drawn with no wait between, as a game draws them, divided by the count. The CPU and the GPU overlap here.</li>
+      <li><b>JavaScript per frame</b>: the time inside the engine's draw call: for cob3d, the SCENE program on the CPU, the tables and the uniforms handed to the GPU.</li>
+      <li><b>First frame</b>: compiling every shader and drawing once. For cob3d that includes compiling the COBOL to GLSL. Browsers keep compiled shaders, so a second run can be faster.</li>
+      <li>Each figure is a median, and its interval comes from resampling the frames 2,000 times. A warm-up comes first and isn't counted. A software GPU, such as SwiftShader, is named: it is much slower than a graphics card, and the two engines don't slow down by the same amount on it.</li>
+    </ul>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

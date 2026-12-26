@@ -9,10 +9,11 @@ const size = q.get('size')?.split('x').map(Number) ?? null;
 const say = (text, bad = false) => { said.textContent = text; said.classList.toggle('bad', bad); };
 
 async function start() {
-  if (!canvas.getContext('webgl2')) throw new Error('This browser has no WebGL 2, so there is no GPU here for the COBOL to run on.');
+  // Ask a canvas of its own: the first getContext on a canvas sets its context for good, and the engine's has no antialiasing.
+  if (!document.createElement('canvas').getContext('webgl2')) throw new Error('This browser has no WebGL 2, so there is no GPU here for the COBOL to run on.');
   const t0 = performance.now();
   const [sources, model] = await Promise.all([loadSources(new URL('../cobol/', import.meta.url)), loadGLTF(new URL('../models/Lantern.glb', import.meta.url), { textureSize: Number(q.get('tex')) || 1024 })]);
-  const engine = await createEngine(canvas, { sources, size, ground: q.get('ground') !== '0', sky: q.get('sky') !== '0' });
+  const engine = await createEngine(canvas, { sources, size, ground: q.get('ground') !== '0', sky: q.get('sky') !== '0', direct: q.get('direct') !== '0' });
   const aspect = () => (size ? size[0] / size[1] : canvas.clientWidth / Math.max(1, canvas.clientHeight)) || 16 / 9;
   const box = light(engine, model, { drift: q.has('still') ? 0 : 5, aspect: aspect() });
   addEventListener('resize', () => engine.camera({ distance: backOff(box.radius, 38, aspect()) }));
