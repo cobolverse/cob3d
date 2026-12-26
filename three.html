@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The same lantern, in three.js</title>
+<link rel="stylesheet" href="demo/style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
+</head>
+<body>
+<main class="stage">
+  <canvas id="view" aria-label="The same lamp post, drawn by three.js"></canvas>
+  <header class="top">
+    <h1>three.js</h1>
+    <p class="lead">The same model, camera and lights, drawn by three.js r188 with its own physically based material. This page is the yardstick for <a href="./">cob3d</a>.</p>
+    <p id="said" class="said" role="status">Loading…</p>
+  </header>
+  <footer class="bottom">
+    <div class="meter" id="meter"></div>
+    <div class="links"><a href="compare.html">Race the two</a><a href="./">Back to cob3d</a></div>
+    <p class="credit">Lantern by Microsoft, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>, from the <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern">Khronos glTF Sample Assets</a>. three.js is MIT licensed.</p>
+  </footer>
+</main>
+<script type="module" src="demo/three.js"></script>
+</body>
+</html>

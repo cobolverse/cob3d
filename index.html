@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cob3d: a 3D engine written in COBOL</title>
+<meta name="description" content="A small 3D engine whose scene graph, camera, lights and materials are COBOL, compiled to your GPU by cobgl. A glTF model, lit physically, in COBOL.">
+<link rel="stylesheet" href="demo/style.css">
+</head>
+<body>
+<main class="stage">
+  <canvas id="view" aria-label="A lamp post at dusk, its lantern swinging on a chain, drawn by COBOL"></canvas>
+  <header class="top">
+    <h1>cob3d</h1>
+    <p class="lead">A 3D engine written in COBOL. The scene graph, the camera, the lights and every material are COBOL programs: the scene runs on your CPU, and the materials run on your GPU, compiled as the page loads by <a href="https://github.com/cobolverse/cobgl">cobgl</a>.</p>
+    <p id="said" class="said" role="status">Loading the COBOL and the model…</p>
+  </header>
+  <aside class="desk" id="desk" hidden>
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="how">How</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="cobol">The COBOL</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="dials">Dials</button>
+    </nav>
+    <section data-pane="how" class="pane">
+      <ol class="how">
+        <li><b>SCENE</b> walks the scene graph, a COBOL table of nodes, from the roots down. Each node is a move, a turn and a size; the lamp's hook sways with the clock. Out come the matrices, a column to an <code>OCCURS</code>.</li>
+        <li><b>MESH</b> is the vertex program. The GPU calls it three times for each triangle; it looks the corner up in tables loaded from the glTF file, and puts it in the world and on the screen.</li>
+        <li><b>LIT</b> is the model's material: base colour, metal, roughness, normal and glow, read from the model's textures by a paragraph <code>COPY</code>d once for each, <code>REPLACING</code> its names.</li>
+        <li><b>LIGHTING</b> is the paragraphs every material <code>PERFORM</code>s: a microfacet highlight for each light, the sky all around, then the film.</li>
+        <li><b>COBBLES</b> is a material with no textures: the stones, the mortar and the puddles are worked out pixel by pixel.</li>
+      </ol>
+      <p class="small">Drag to look round. Scroll or pinch to come closer.</p>
+    </section>
+    <section data-pane="cobol" class="pane" hidden>
+      <div class="files" id="files"></div>
+      <pre id="code" tabindex="0"></pre>
+    </section>
+    <section data-pane="dials" class="pane" hidden>
+      <p class="small">These are <code>VALUE</code> clauses. Turning one changes the number on the GPU without compiling anything.</p>
+      <div id="dials"></div>
+    </section>
+  </aside>
+  <footer class="bottom">
+    <div class="meter" id="meter" aria-live="off"></div>
+    <div class="links">
+      <a href="compare.html">Race it against three.js</a>
+      <a href="https://github.com/cobolverse/cob3d">Source</a>
+      <button id="toggle" type="button" aria-expanded="false" aria-controls="desk">How it works</button>
+    </div>
+    <p class="credit">Lantern by Microsoft, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>, from the <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern">Khronos glTF Sample Assets</a>.</p>
+  </footer>
+</main>
+<script type="module" src="demo/app.js"></script>
+</body>
+</html>

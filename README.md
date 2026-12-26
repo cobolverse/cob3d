@@ -1,0 +1,91 @@
+# cob3d
+
+A small 3D engine written in COBOL. The scene graph, the camera, the lights and every material are COBOL programs:
+the scene runs on the CPU, and the materials run on the GPU, compiled as the page loads by
+[cobgl](https://github.com/cobolverse/cobgl). It loads a real glTF model and lights it physically.
+
+**See it: [cobolverse.github.io/cob3d](https://cobolverse.github.io/cob3d/)**, and
+[race it against three.js](https://cobolverse.github.io/cob3d/compare.html).
+
+![A lamp post at dusk on wet cobblestones, its lantern glowing, drawn by COBOL](docs/lantern.png)
+
+It isn't a port of three.js. It takes three.js's core ideas and writes them the way COBOL would:
+
+| three.js | cob3d |
+|---|---|
+| `Object3D` and a scene graph | `01 SCENE` in [`SCENE.cpy`](cobol/SCENE.cpy): a table of nodes, each a move, a turn (a quaternion), a size and a sway. [`SCENE.cob`](cobol/SCENE.cob) walks it, parents first, and writes every node's matrix, a column to an `OCCURS` |
+| `PerspectiveCamera`, `OrbitControls` | the `CAMERA` group in the same record: it eases toward where the page wants it, and SCENE makes the view and lens matrices |
+| `PointLight`, `DirectionalLight` | the `LIGHT` table: a point light rides on a node, so the flame swings with the lamp, and wavers by two waves that never line up |
+| `BufferGeometry` | tables loaded from the glTF file: `TRIANGLES`, `POSITIONS`, `NORMALS-IN`, `TANGENTS` and `UVS`, a thousand and twenty-four to a row. Their sizes are written into a copybook as the model loads, as a COBOL shop would generate one from a data dictionary |
+| the vertex shader | [`MESH.cob`](cobol/MESH.cob): called three times for each triangle, it looks up the triangle, then the corner, then the corner's node |
+| `MeshStandardMaterial` | [`LIT.cob`](cobol/LIT.cob), a `PROCEDURE DIVISION`: base colour, metal and roughness, a normal map and glow, each read by [`SAMPLE.cpy`](cobol/SAMPLE.cpy), one bilinear paragraph `COPY`d once for each texture, `REPLACING` its names |
+| the lighting chunks | [`LIGHTING.cpy`](cobol/LIGHTING.cpy), the paragraphs every material `PERFORM`s: GGX, Smith and Schlick for each light, a sky and ground all round, and ACES film |
+| a custom `ShaderMaterial` | [`COBBLES.cob`](cobol/COBBLES.cob): a material with no textures at all. Stones, mortar and puddles are worked out pixel by pixel, and lit by the same paragraphs |
+
+The parts that aren't COBOL are the glue a browser needs: [`src/gltf.js`](src/gltf.js) reads the file and decodes its
+textures, and [`src/cob3d.js`](src/cob3d.js) hands the tables to the GPU and SCENE's answers to the stage each frame.
+
+## Use it
+
+```js
+import { createEngine, loadGLTF, orbit } from './cob3d/src/cob3d.js';
+
+const engine = await createEngine(canvas);
+const box = engine.show(await loadGLTF('model.glb'), {
+  lights: [{ kind: 'point', at: [0, 5, 0], tint: [1, 0.7, 0.4], power: 300 }, { kind: 'sun', at: [-1, 2, 1], power: 0.5 }],
+});
+engine.camera({ lookAt: box.centre, distance: box.radius * 3, now: true });
+engine.build();                     // compiles the COBOL for the GPU; a mistake throws with its file and line
+orbit(canvas, engine);
+requestAnimationFrame(function tick() { engine.frame(); requestAnimationFrame(tick); });
+```
+
+| | |
+|---|---|
+| `show(model, { nodes, lights })` | a model from `loadGLTF`. `nodes` is its node list, changed if you like: [`demo/lantern.js`](demo/lantern.js) adds a hook for the lamp to swing from |
+| `node.sway` | `{ axis, degrees, seconds, phase }`: a turn that rises and falls with the clock, worked out in SCENE |
+| `camera({ yaw, pitch, distance, lookAt, fov, drift, ease, now })` | where the camera wants to be. It eases there unless `now` |
+| `build(extra)` | puts the sky, the ground and a pass for each material on the stage. `extra` is more [cobgl passes](https://github.com/cobolverse/cobgl#the-stage), such as your own COBOL material |
+| `engine.L` | SCENE's `LINKAGE SECTION`, as cobgl's JavaScript target has it: the whole scene graph, to read or change |
+| `engine.dials`, `engine.stage.turn(name, value)` | every `VALUE` with an 88 range, such as `EXPOSURE` or `WETNESS`, and a way to turn it without compiling |
+| `createCore(sources)` | everything but the GPU, for tests and for the reference renderer |
+
+A material of your own is a pixel program that `COPY`s `SHADING`, `LIGHTS` and `AMBIENT`, fills in `SHADE-NORMAL`,
+`ALBEDO`, `METALNESS`, `ROUGHNESS`, `OCCLUSION` and `GLOW`, `PERFORM`s `LIGHT-THE-SURFACE` and `COPY`s `LIGHTING`
+at the end. `COBBLES.cob` is one.
+
+It reads glTF 2.0 (`.glb`, or `.gltf` with its textures in the file), triangles only, one set of texture
+coordinates, and the metal-roughness material with its base colour, metal-roughness, normal and emissive textures. It
+doesn't yet do skins, morph targets, animations from the file, a separate occlusion texture, transparency or shadows.
+
+## How do we know it's right?
+
+The same COBOL is compiled twice: for the GPU, and by cobgl's JavaScript target for the CPU.
+[`test/reference.mjs`](test/reference.mjs) is a small rasterizer that draws a frame with the CPU programs, a triangle at a
+time, with a depth buffer, the vertex program called for every corner and the pixel program for every pixel. CI draws
+the lantern both ways in Chrome and holds the GPU's picture to the reference.
+
+[`test/engine.test.mjs`](test/engine.test.mjs) holds SCENE to plain JavaScript matrices: a node where its parents put it,
+normals turned by the inverse, turned, the camera looking where it says, and a light riding on its node.
+
+```sh
+npm test                       # Node only
+sh site/build.sh _site && npm install --no-save playwright-core@1 && node site/check.mjs _site   # Chrome
+```
+
+## How fast is it?
+
+[The race](https://cobolverse.github.io/cob3d/compare.html) draws the lantern at 1280 by 720 in cob3d and then in three.js,
+with every frame finished on the GPU before the next, and names the GPU. The frame meter on the demo says what the
+browser can measure: the time between frames, which the screen's refresh rate caps, the GPU's own time where the browser
+gives it, and which GPU it is, saying so when it is a software one.
+
+CI has no graphics card, so its numbers come from SwiftShader, Chrome's software GPU, and are in the build's summary.
+Nobody has yet run cob3d on a real graphics card and written the numbers down here; open the race on yours.
+
+## Credits
+
+The Lantern model is by Microsoft, [CC0](https://creativecommons.org/publicdomain/zero/1.0/), from the
+[Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern).
+three.js (r188, in `vendor/three`, for the race only) is MIT licensed, and so are its authors' loaders. The fonts are
+IBM Plex and Unbounded, under the SIL Open Font License (in `demo/fonts`).

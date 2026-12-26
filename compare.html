@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cob3d against three.js</title>
+<link rel="stylesheet" href="demo/style.css">
+<style>
+  body { overflow: auto; } main { max-width: 64rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3rem); }
+  .lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
+  .lane { background: var(--glass); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .lane h2 { font: 700 1.1rem var(--display); margin: 0; padding: .7rem 1rem; }
+  .lane iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
+  .lane .num { font: 1.6rem var(--mono); padding: .6rem 1rem 0; color: var(--lamp); }
+  .lane .sub { font: .8rem var(--mono); color: var(--dim); padding: 0 1rem .8rem; min-height: 2.4em; }
+  table { border-collapse: collapse; font: .85rem var(--mono); width: 100%; } td, th { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(--line); }
+  .note { color: var(--dim); font-size: .95rem; max-width: 46rem; }
+  button { font: 1rem var(--body); background: var(--lamp); color: #1a0f02; border: 0; border-radius: 999px; padding: .5rem 1.2rem; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>The race</h1>
+  <p class="lead">The same lantern, the same camera and the same three lights, drawn 1280 by 720 by each engine in turn. Every frame is finished on the GPU before the next starts, so the screen's refresh rate doesn't hide the cost.</p>
+  <p><button id="go" type="button">Run the race</button> <span id="said" class="said" role="status"></span></p>
+  <div class="lanes">
+    <section class="lane"><h2>cob3d (COBOL)</h2><iframe id="a" title="cob3d racing"></iframe><div class="num" id="a-num">…</div><div class="sub" id="a-sub"></div></section>
+    <section class="lane"><h2>three.js r188</h2><iframe id="b" title="three.js racing"></iframe><div class="num" id="b-num">…</div><div class="sub" id="b-sub"></div></section>
+  </div>
+  <table id="table" hidden><thead><tr><th></th><th>cob3d</th><th>three.js</th></tr></thead><tbody></tbody></table>
+  <p class="note">What's the same: the model (5,394 triangles), its four textures, the hook and its sway, the lights, ACES film and the resolution. What isn't: three.js samples its textures with mipmaps in hardware, and cob3d reads them in COBOL, four texels at a time; three.js builds its shaders from its own chunks, cob3d from COBOL. The ground and the sky are left out of both. A software GPU (named under each number) is much slower than a graphics card, and the two engines may not slow down by the same amount on one, so the ratio on a real GPU can be different.</p>
+  <p class="note"><a href="./">Back to cob3d</a></p>
+</main>
+<script type="module">
+const lanes = [['a', 'index.html?bench=1&still&ground=0&sky=0&size=1280x720'], ['b', 'three.html?bench=1&size=1280x720']];
+const said = document.getElementById('said'), results = {};
+function one(id, url) {
+  return new Promise(resolve => {
+    const frame = document.getElementById(id);
+    const on = e => { if (e.source !== frame.contentWindow || !e.data?.cob3dRace) return; removeEventListener('message', on); resolve(e.data.cob3dRace); };
+    addEventListener('message', on);
+    frame.src = url;
+  });
+}
+async function race() {
+  document.getElementById('go').disabled = true;
+  for (const [id, url] of lanes) {
+    said.textContent = `Racing ${id === 'a' ? 'cob3d' : 'three.js'}…`;
+    const r = await one(id, url);
+    results[id] = r;
+    document.getElementById(id + '-num').textContent = r.error ? 'failed' : `${r.median.toFixed(2)} ms`;
+    document.getElementById(id + '-sub').textContent = r.error ?? `median of ${r.frames} frames, best ${r.best.toFixed(2)} ms · ${r.name}${r.software ? ' (a software GPU)' : ''}`;
+    document.getElementById(id).src = 'about:blank';                // one engine on the GPU at a time
+  }
+  const { a, b } = results;
+  if (!a.error && !b.error) {
+    const rows = [['Median frame', `${a.median.toFixed(2)} ms`, `${b.median.toFixed(2)} ms`], ['90th percentile', `${a.p90.toFixed(2)} ms`, `${b.p90.toFixed(2)} ms`],
+      ['Best frame', `${a.best.toFixed(2)} ms`, `${b.best.toFixed(2)} ms`], ['Triangles', a.triangles, b.triangles], ['Resolution', `${a.width}×${a.height}`, `${b.width}×${b.height}`], ['GPU', a.name, b.name]];
+    const t = document.getElementById('table'); t.hidden = false;
+    t.tBodies[0].innerHTML = rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${c}</td>` : `<th>${c}</th>`).join('')}</tr>`).join('');
+    const k = a.median / b.median;
+    said.textContent = k >= 1 ? `cob3d took ${k.toFixed(2)} times as long as three.js a frame.` : `cob3d was ${(1 / k).toFixed(2)} times as fast as three.js.`;
+  } else said.textContent = 'One of them failed.';
+  window.race = results;
+  document.getElementById('go').disabled = false;
+}
+document.getElementById('go').addEventListener('click', race);
+if (new URLSearchParams(location.search).has('auto')) race();
+</script>
+</body>
+</html>
