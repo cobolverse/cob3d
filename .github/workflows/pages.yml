@@ -8,6 +8,16 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      size:
+        description: The bench's size, as 640x360
+        default: 640x360
+      scenes:
+        description: Its scenes, as lantern,fill (empty for all)
+        default: ""
+      runs:
+        description: Runs of each scene
+        default: "3"
 
 permissions:
   contents: read
@@ -32,6 +42,10 @@ jobs:
           SHOTS=shots LOG_SHOTS=1 node site/check.mjs _site
       - name: Run the bench, and hold it to the baseline
         run: node bench/ci.mjs _site
+        env:
+          SIZE: ${{ inputs.size || '640x360' }}
+          SCENES: ${{ inputs.scenes || '' }}
+          RUNS: ${{ inputs.runs || '3' }}
       - name: Keep the screenshots and the race
         if: always()
         uses: actions/upload-artifact@v4
