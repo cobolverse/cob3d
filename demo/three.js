@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createMeter, bench, describe } from '../src/meter.js';
-import { LIGHTS } from './lantern.js';
+import { LIGHTS, backOff } from './lantern.js';
 
 const q = new URLSearchParams(location.search), canvas = document.getElementById('view'), said = document.getElementById('said');
 const size = q.get('size')?.split('x').map(Number) ?? null;
@@ -40,9 +40,11 @@ async function start() {
   // The camera, framed as lantern.js frames it.
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(gltf.scene), centre = box.getCenter(new THREE.Vector3()), radius = box.getSize(new THREE.Vector3()).length() / 2;
-  const fov = 38, distance = radius / Math.sin(fov * Math.PI / 360) * 1.3, look = new THREE.Vector3(centre.x, centre.y * 0.92, centre.z);
-  const camera = new THREE.PerspectiveCamera(fov, 1, distance / 200, distance * 12);
+  const fov = 38, look = new THREE.Vector3(centre.x, centre.y * 0.92, centre.z);
   let yaw = 205; const pitch = 9, drift = q.has('still') || q.has('bench') ? 0 : 5, deg = Math.PI / 180;
+  const away = () => backOff(radius, fov, (size ? size[0] / size[1] : canvas.clientWidth / Math.max(1, canvas.clientHeight)) || 16 / 9);
+  let distance = away(); addEventListener('resize', () => { distance = away(); });
+  const camera = new THREE.PerspectiveCamera(fov, 1, distance / 200, distance * 12);
   function draw(t, dt = 0) {
     yaw += drift * dt;
     const w = size?.[0] ?? canvas.clientWidth, h = size?.[1] ?? canvas.clientHeight;
