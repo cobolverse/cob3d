@@ -11,6 +11,7 @@ import { createStage } from '../vendor/cobgl/src/stage.js';
 import { WIDE, meshBook, mapsBook, materialBook, mapName, MAPS } from './books.js';
 export { loadGLTF, parseGLTF, decodeTextures } from './gltf.js';
 
+const card = first => `       78 FIRST-TRIANGLE VALUE ${first}.\n`;
 export const PROGRAMS = ['SCENE', 'MESH', 'LIT', 'SKY', 'GROUND', 'COBBLES'];
 export const BOOKS = ['SCENE', 'GPU', 'LIGHTS', 'SURFACE', 'SHADING', 'LIGHTING', 'SAMPLE', 'TEXELS', 'AMBIENT'];
 const MAX_NODES = 64, MAX_LIGHTS = 4;
@@ -135,8 +136,8 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
     // One draw for each material, of its own triangles from the list of corners, with its own textures.
     passes = m.materials.map((mat, i) => ({
       name: `MATERIAL ${i + 1}`, vertex: sources.programs.MESH, pixel: sources.programs.LIT, vertexFile: 'MESH.cob', file: 'LIT.cob',
-      books: { ...books, MATERIAL: materialBook(mat), MAPS: mapsBook(mat) },
-      indices: m.triangles, first: mat.firstTriangle * 3, count: mat.triangleCount * 3,
+      books: { ...books, MATERIAL: materialBook(mat), MAPS: mapsBook(mat), RANGE: card(mat.firstTriangle) },
+      count: mat.triangleCount * 3,
       values: Object.fromEntries(MAPS.map(map => [mapName(map), mat.maps[map].data])),
       depth: true, cull: mat.doubleSided ? 'none' : 'back',
     }));
