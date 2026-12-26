@@ -178,11 +178,12 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
 }
 
 /** The engine on a canvas: createCore, and cobgl's stage to draw it. */
-export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true, indexed = true } = {}) {
+export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true, indexed = true, antialias = false } = {}) {
   sources ??= await loadSources();
   // `direct` draws straight on the canvas, with no picture in between to copy at the end. Then stage.read()
-  // has to come in the same task as the frame, before the browser shows it.
-  const stage = createStage(canvas, { books: sources.books, size, direct, ...(pixelRatio ? { pixelRatio } : {}) });
+  // has to come in the same task as the frame, before the browser shows it. `antialias` smooths the edges of
+  // what is drawn straight on the canvas (multisampling), at a cost.
+  const stage = createStage(canvas, { books: sources.books, size, direct, antialias, ...(pixelRatio ? { pixelRatio } : {}) });
   const aspect = () => { const [w, h] = stage.size; return w > 0 && h > 0 ? w / h : canvas.clientWidth / Math.max(1, canvas.clientHeight); };
   const core = createCore(sources, { ground, sky, aspect, indexed });
   const start = performance.now();
