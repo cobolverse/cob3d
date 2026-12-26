@@ -33,6 +33,9 @@ export function meshBook(vertices, triangles) {
   ]);
 }
 
+/** RANGE: how one draw finds its triangles. From the list of corners, or from FIRST-TRIANGLE on, three CALLs to a triangle. */
+export const rangeBook = (first, fromList) => card([`78 FROM-LIST VALUE ${fromList ? 1 : 0}.`, `78 FIRST-TRIANGLE VALUE ${fromList ? 0 : first}.`]);
+
 export const MAPS = ['BASE', 'ORM', 'BUMP', 'LAMP'];
 export const mapName = map => `MAP-${map}`;
 

@@ -1,13 +1,17 @@
        IDENTIFICATION DIVISION.
        PROGRAM-ID. MESH.
       * The vertex program for every model. The GPU CALLs it for
-      * each corner of the triangles, which come in a list of corner
-      * numbers, and keeps what it gave for a corner it has just
-      * worked out. It looks the corner up, then the node the corner
-      * belongs to, and puts the corner in the world and then on the
-      * screen.
+      * each corner of the triangles. With FROM-LIST, the corners come
+      * in a list of corner numbers, and the GPU keeps what it gave
+      * for a corner it has just worked out; without it, three CALLs
+      * for each triangle look the triangle up first. Then it finds
+      * the node the corner belongs to, and puts the corner in the
+      * world and then on the screen.
        DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       COPY RANGE.
        LOCAL-STORAGE SECTION.
+       01 TRIANGLE-NO              PIC S9(9) COMP-5.
        01 CORNER-NO                PIC S9(9) COMP-5.
        01 ROW-NO                   PIC S9(9) COMP-5.
        01 COLUMN-NO                PIC S9(9) COMP-5.
@@ -29,13 +33,28 @@
        PROCEDURE DIVISION USING VERTEX PLACE SPOT FACING GRAIN
                                 TEXTURE-AT.
        FIND-THE-CORNER.
-           MOVE VERTEX-NO TO CORNER-NO
+           IF FROM-LIST = 1
+               MOVE VERTEX-NO TO CORNER-NO
+           ELSE
+               PERFORM LOOK-THE-TRIANGLE-UP
+           END-IF
            COMPUTE ROW-NO = CORNER-NO / 1024 + 1
            COMPUTE COLUMN-NO = FUNCTION MOD(CORNER-NO, 1024) + 1
            COMPUTE NODE-NO = POS-NODE(ROW-NO, COLUMN-NO) + 0.5
            PERFORM INTO-THE-WORLD
            PERFORM ONTO-THE-SCREEN
            GOBACK.
+
+       LOOK-THE-TRIANGLE-UP.
+           COMPUTE TRIANGLE-NO = FIRST-TRIANGLE + VERTEX-NO / 3
+           COMPUTE ROW-NO = TRIANGLE-NO / 1024 + 1
+           COMPUTE COLUMN-NO = FUNCTION MOD(TRIANGLE-NO, 1024) + 1
+           EVALUATE FUNCTION MOD(VERTEX-NO, 3)
+               WHEN 0 MOVE CORNER-A(ROW-NO, COLUMN-NO) TO CORNER-NO
+               WHEN 1 MOVE CORNER-B(ROW-NO, COLUMN-NO) TO CORNER-NO
+               WHEN OTHER
+                   MOVE CORNER-C(ROW-NO, COLUMN-NO) TO CORNER-NO
+           END-EVALUATE.
 
       * The node's matrix moves the corner; its normal matrix turns
       * the way it faces; the matrix turns the grain too.

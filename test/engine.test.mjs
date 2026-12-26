@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { compile } from '../vendor/cobgl/src/cobgl.js';
 import { createCore, sceneProgram } from '../src/cob3d.js';
-import { meshBook, mapsBook, materialBook } from '../src/books.js';
+import { meshBook, rangeBook, mapsBook, materialBook } from '../src/books.js';
 import { draw } from './reference.mjs';
 import { light, hang } from '../demo/lantern.js';
 import { sources, lantern } from './load.mjs';
@@ -29,7 +29,7 @@ test('the glTF reader reads the lantern: four nodes, three meshes, one material 
 
 test('every program compiles, for the GPU and for the CPU', async () => {
   const m = await lantern();
-  const books = { ...sources.books, MESH: meshBook(m.vertexCount, m.triangleCount), MATERIAL: materialBook(m.materials[0]), MAPS: mapsBook(m.materials[0]) };
+  const books = { ...sources.books, MESH: meshBook(m.vertexCount, m.triangleCount), RANGE: rangeBook(0, true), MATERIAL: materialBook(m.materials[0]), MAPS: mapsBook(m.materials[0]) };
   for (const [v, p] of [['MESH', 'LIT'], ['GROUND', 'COBBLES'], [null, 'SKY']]) {
     const vertex = v && compile(sources.programs[v], { books, file: v, memory: true, dials: true });
     const pixel = compile(sources.programs[p], { books, file: p, memory: true, dials: true, ...(vertex ? { from: vertex } : {}) });
@@ -42,13 +42,13 @@ test('materials with textures of the same sizes compile to the same GPU program,
   const mat = (given, roughness) => ({ name: 'm', factors: { base: [1, 1, 1, 1], metalness: 0, roughness, emissive: [0, 0, 0], emissiveStrength: 1, normalScale: 1, occlusionStrength: 1, occlusionInOrm: false },
     maps: Object.fromEntries(['BASE', 'ORM', 'BUMP', 'LAMP'].map(k => [k, given ? { w: 64, h: 64, given: true } : { w: 1, h: 1, given: false }])) });
   const lit = material => {
-    const books = { ...sources.books, MESH: meshBook(100, 50), MATERIAL: materialBook(material), MAPS: mapsBook(material) };
+    const books = { ...sources.books, MESH: meshBook(100, 50), RANGE: rangeBook(Math.round(material.factors.roughness * 10), true), MATERIAL: materialBook(material), MAPS: mapsBook(material) };
     const vertex = compile(sources.programs.MESH, { books, file: 'MESH', memory: true, dials: true });
     return [vertex.code, compile(sources.programs.LIT, { books, file: 'LIT', memory: true, dials: true, from: vertex }).code];
   };
   const [a, b, plain] = [lit(mat(true, 0.2)), lit(mat(true, 0.9)), lit(mat(false, 0.5))];
   assert.deepEqual(a, b);                                         // the roughness is a dial, not code
-  assert.doesNotMatch(a[0], /tex_TRIANGLES/);                     // the corner comes from the list
+  assert.match(a[0], /if \(1 == 1\)/);                           // the corner comes from the list
   assert.match(a[1], /texelFetch\(tex_MAP_BASE/);
   assert.doesNotMatch(plain[1].replace(/if \(0 == 1\) \{[^}]*\}/g, ''), /do_SAMPLE_(BASE|ORM|LAMP)\(\);/);
 });

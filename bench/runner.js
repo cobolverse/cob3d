@@ -21,7 +21,8 @@ const round = a => a.map(v => Math.round(v * 1000) / 1000);
 
 async function main() {
   const t0 = performance.now();
-  const s = await build(id, engine, { canvas, w, h });
+  const options = { indexed: q.get('indexed') !== '0', direct: q.get('direct') !== '0' };
+  const s = await build(id, engine, { canvas, w, h, options });
   const setupMs = performance.now() - t0, gl = s.gl, px = new Uint8Array(4);
   const finish = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   say(`${engine} · ${id}: compiling`);
@@ -67,7 +68,7 @@ async function main() {
   }
   const who = gpuOf(gl);
   return {
-    scene: id, engine, width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, frames, runs, warm,
+    scene: id, engine, width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, frames, runs, warm, ...(engine === 'cob3d' ? { options } : {}),
     gpuName: who.name, software: who.software, timer: !!timer, disjoint,
     triangles: s.triangles, draws: s.draws, setupMs, firstMs,
     frame: summarize(frame), cpu: summarize(cpu), gpu: gpu.length ? summarize(gpu) : null, throughput: summarize(throughput),

@@ -8,7 +8,7 @@
 
 import { compile } from '../vendor/cobgl/src/cobgl.js';
 import { createStage } from '../vendor/cobgl/src/stage.js';
-import { WIDE, meshBook, mapsBook, materialBook, mapName, MAPS } from './books.js';
+import { WIDE, meshBook, rangeBook, mapsBook, materialBook, mapName, MAPS } from './books.js';
 export { loadGLTF, parseGLTF, decodeTextures } from './gltf.js';
 
 export const PROGRAMS = ['SCENE', 'MESH', 'LIT', 'SKY', 'GROUND', 'COBBLES'];
@@ -37,7 +37,7 @@ function weave(out, fields) {
 
 /** Everything but the GPU: SCENE on the CPU, and what each frame hands the GPU. A browser
  *  wraps it in createEngine; test/reference.mjs draws the same frames with no GPU at all. */
-export function createCore(sources, { ground = true, sky = true, aspect = () => 1 } = {}) {
+export function createCore(sources, { ground = true, sky = true, aspect = () => 1, indexed = true } = {}) {
   const { L, RUN } = sceneProgram(sources);
   let names = [], passes = [], model = null, last = null, bounds = null, tables = {};
   const out = { WORLD: new Float32Array(MAX_NODES * 16), 'NORMALS-TO': new Float32Array(MAX_NODES * 9), VIEW: new Float32Array(16),
@@ -135,8 +135,8 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
     // One draw for each material, of its own triangles from the list of corners, with its own textures.
     passes = m.materials.map((mat, i) => ({
       name: `MATERIAL ${i + 1}`, vertex: sources.programs.MESH, pixel: sources.programs.LIT, vertexFile: 'MESH.cob', file: 'LIT.cob',
-      books: { ...books, MATERIAL: materialBook(mat), MAPS: mapsBook(mat) },
-      indices: m.triangles, first: mat.firstTriangle * 3, count: mat.triangleCount * 3,
+      books: { ...books, RANGE: rangeBook(mat.firstTriangle, indexed), MATERIAL: materialBook(mat), MAPS: mapsBook(mat) },
+      ...(indexed ? { indices: m.triangles, first: mat.firstTriangle * 3 } : {}), count: mat.triangleCount * 3,
       values: Object.fromEntries(MAPS.map(map => [mapName(map), mat.maps[map].data])),
       depth: true, cull: mat.doubleSided ? 'none' : 'back',
     }));
@@ -178,13 +178,13 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
 }
 
 /** The engine on a canvas: createCore, and cobgl's stage to draw it. */
-export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true } = {}) {
+export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true, indexed = true } = {}) {
   sources ??= await loadSources();
   // `direct` draws straight on the canvas, with no picture in between to copy at the end. Then stage.read()
   // has to come in the same task as the frame, before the browser shows it.
   const stage = createStage(canvas, { books: sources.books, size, direct, ...(pixelRatio ? { pixelRatio } : {}) });
   const aspect = () => { const [w, h] = stage.size; return w > 0 && h > 0 ? w / h : canvas.clientWidth / Math.max(1, canvas.clientHeight); };
-  const core = createCore(sources, { ground, sky, aspect });
+  const core = createCore(sources, { ground, sky, aspect, indexed });
   const start = performance.now();
   return {
     ...core, stage, gl: stage.gl, sources,

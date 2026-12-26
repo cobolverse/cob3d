@@ -26,6 +26,10 @@
       <label>Warm-up <select id="warm"><option>5</option><option selected>20</option><option>60</option></select></label>
     </div>
     <fieldset class="scenes" id="scenes"><legend>Scenes</legend></fieldset>
+    <fieldset class="scenes" id="options"><legend>cob3d, to try either way on your GPU</legend>
+      <label title="Each material is drawn from the model's list of corners, so the GPU works a shared corner out once. Off: three CALLs of MESH for each triangle."><input type="checkbox" id="indexed" checked> Draw from a list of corners</label>
+      <label title="Draw straight on the canvas. Off: draw a picture, then copy it to the canvas."><input type="checkbox" id="direct" checked> Draw straight on the canvas</label>
+    </fieldset>
     <div class="actions">
       <button id="go" type="button" class="primary">Run the bench</button>
       <button id="stop" type="button" hidden>Stop</button>
