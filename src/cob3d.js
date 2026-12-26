@@ -8,7 +8,7 @@
 
 import { compile } from '../vendor/cobgl/src/cobgl.js';
 import { createStage } from '../vendor/cobgl/src/stage.js';
-import { WIDE, meshBook, rangeBook, mapsBook, materialBook, mapName, MAPS } from './books.js';
+import { WIDE, meshBook, mapsBook, materialBook, mapName, MAPS } from './books.js';
 export { loadGLTF, parseGLTF, decodeTextures } from './gltf.js';
 
 export const PROGRAMS = ['SCENE', 'MESH', 'LIT', 'SKY', 'GROUND', 'COBBLES'];
@@ -132,11 +132,13 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
     for (let v = 3; v < positions.length; v += 4) positions[v] = rank.get(positions[v]);
     const books = { MESH: meshBook(m.vertexCount, m.triangleCount) };
     tables = { TRIANGLES: m.triangles, POSITIONS: positions, 'NORMALS-IN': m.normals, TANGENTS: m.tangents, UVS: m.uvs };
-    m.materials.forEach((mat, i) => MAPS.forEach(map => { tables[mapName(map, i)] = mat.maps[map].data; }));
+    // One draw for each material, of its own triangles from the list of corners, with its own textures.
     passes = m.materials.map((mat, i) => ({
       name: `MATERIAL ${i + 1}`, vertex: sources.programs.MESH, pixel: sources.programs.LIT, vertexFile: 'MESH.cob', file: 'LIT.cob',
-      books: { ...books, RANGE: rangeBook(mat.firstTriangle), MATERIAL: materialBook(mat), MAPS: mapsBook(mat, i) },
-      count: mat.triangleCount * 3, depth: true, cull: mat.doubleSided ? 'none' : 'back',
+      books: { ...books, MATERIAL: materialBook(mat), MAPS: mapsBook(mat) },
+      indices: m.triangles, first: mat.firstTriangle * 3, count: mat.triangleCount * 3,
+      values: Object.fromEntries(MAPS.map(map => [mapName(map), mat.maps[map].data])),
+      depth: true, cull: mat.doubleSided ? 'none' : 'back',
     }));
     if (lights) setLights(lights);
     bounds = measure(nodes);
@@ -185,7 +187,7 @@ export async function createEngine(canvas, { sources, size = null, pixelRatio, g
   return {
     ...core, stage, gl: stage.gl, sources,
     get bounds() { return core.bounds; }, get model() { return core.model; }, get counts() { return core.counts; }, get dials() { return stage.dials; },
-    show(m, options) { const b = core.show(m, options); stage.hold(core.tables); return b; },
+    show(m, options) { const b = core.show(m, options); stage.hold(core.tables); for (const p of core.list()) if (p.values) stage.hold(p.values); return b; },
     /** Put every pass on the stage. A mistake in the COBOL throws, with its file and line. */
     build(extra = []) {
       const r = stage.edit(core.list(extra));
