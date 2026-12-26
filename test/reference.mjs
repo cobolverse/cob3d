@@ -34,7 +34,7 @@ export function draw(core, sources, { width = 160, height = 90, seconds = 1 } = 
   for (const pass of core.list()) {
     const books = { ...sources.books, ...pass.books };
     const pixel = cpu(pass.pixel, books, pass.file);
-    pixel.put(values);
+    pixel.put({ ...values, ...pass.values });
     if (!pass.vertex) {                                            // a pass over the whole screen
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
         pixel.L.PIXEL_X = x + 0.5; pixel.L.PIXEL_Y = y + 0.5; pixel.RUN();
@@ -43,10 +43,11 @@ export function draw(core, sources, { width = 160, height = 90, seconds = 1 } = 
       continue;
     }
     const vertex = cpu(pass.vertex, books, pass.vertexFile);
-    vertex.put(values);
+    vertex.put({ ...values, ...pass.values });
     const outs = vertex.made.linkage.filter(r => r.name !== 'VERTEX' && r.fields.every(f => !f.dims?.length) && pixel.made.linkage.some(p => p.name === r.name)).flatMap(r => r.fields.map(f => under(f.name)));
     const clip = ['CLIP_X', 'CLIP_Y', 'CLIP_Z', 'CLIP_W'];
-    const corner = n => { vertex.L.VERTEX_NO = n; vertex.RUN(); return { c: clip.map(k => vertex.L[k]), v: outs.map(k => vertex.L[k]) }; };
+    // With a list of corners, as the GPU draws it, VERTEX-NO is each number in the list.
+    const corner = k => { vertex.L.VERTEX_NO = pass.indices ? pass.indices[(pass.first ?? 0) + k] : k; vertex.RUN(); return { c: clip.map(k => vertex.L[k]), v: outs.map(k => vertex.L[k]) }; };
     for (let t = 0; t < pass.count; t += 3) {
       let poly = [corner(t), corner(t + 1), corner(t + 2)];
       poly = nearClip(poly);

@@ -33,17 +33,15 @@ export function meshBook(vertices, triangles) {
   ]);
 }
 
-/** RANGE: which triangles one draw starts from. */
-export const rangeBook = first => card([`78 FIRST-TRIANGLE VALUE ${first}.`]);
-
 export const MAPS = ['BASE', 'ORM', 'BUMP', 'LAMP'];
-export const mapName = (map, m) => `MAP-${map}-${m}`;
+export const mapName = map => `MAP-${map}`;
 
-/** MAPS: one material's four textures, as tables. */
-export function mapsBook(material, m) {
+/** MAPS: one material's four textures, as tables. Every material calls them by the same names, and each
+ *  material's draw hands the GPU its own, so materials whose textures are the same size share one program. */
+export function mapsBook(material) {
   return card(MAPS.flatMap(map => {
     const { w, h } = material.maps[map];
-    return [`01 ${mapName(map, m)}.`, `   05 ${map}-ROW OCCURS ${h} TIMES.`, `      10 ${map}-TEXEL OCCURS ${w} TIMES.`,
+    return [`01 ${mapName(map)}.`, `   05 ${map}-ROW OCCURS ${h} TIMES.`, `      10 ${map}-TEXEL OCCURS ${w} TIMES.`,
       ...['R', 'G', 'B', 'A'].map(c => `         15 ${map}-${c}`.padEnd(30) + ' COMP-1.')];
   }));
 }
@@ -55,7 +53,7 @@ export function materialBook(material) {
   return card([
     `* MATERIAL ${material.name.replace(/[^\w .-]/g, '').slice(0, 40)}: written by cob3d.`,
     ...MAPS.flatMap(map => [`78 ${map}-W VALUE ${material.maps[map].w}.`, `78 ${map}-H VALUE ${material.maps[map].h}.`]),
-    `78 HAS-BUMP VALUE ${material.maps.BUMP.given ? 1 : 0}.`,
+    ...MAPS.map(map => `78 HAS-${map} VALUE ${material.maps[map].given ? 1 : 0}.`),
     `78 OCCLUSION-IN-ORM VALUE ${f.occlusionInOrm ? 1 : 0}.`,
     ...dial('BASE-FACTOR-R', f.base[0]), ...dial('BASE-FACTOR-G', f.base[1]), ...dial('BASE-FACTOR-B', f.base[2]),
     ...dial('ROUGH-FACTOR', f.roughness, 0, 1), ...dial('METAL-FACTOR', f.metalness, 0, 1),
