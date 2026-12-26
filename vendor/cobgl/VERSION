@@ -1,1 +1,1 @@
-cobgl, from cobolverse/cobgl, branch claude/depth-and-held-tables (PR 12): src/. Update with: cp ../cobgl/src/*.js vendor/cobgl/src/
+cobgl, from cobolverse/cobgl main at 8396b11 (after PR 12: depth, culling, hold): src/. Update with: cp ../cobgl/src/*.js vendor/cobgl/src/
