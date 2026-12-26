@@ -30,7 +30,7 @@
   </div>
   <table id="table" hidden><thead><tr><th></th><th>cob3d</th><th>three.js</th></tr></thead><tbody></tbody></table>
   <p class="note">What's the same: the model (5,394 triangles), its four textures, the hook and its sway, the lights, ACES film and the resolution. What isn't: three.js samples its textures with mipmaps in hardware, and cob3d reads them in COBOL, four texels at a time; three.js builds its shaders from its own chunks, cob3d from COBOL. The ground and the sky are left out of both. A software GPU (named under each number) is much slower than a graphics card, and the two engines may not slow down by the same amount on one, so the ratio on a real GPU can be different.</p>
-  <p class="note"><a href="./">Back to cob3d</a></p>
+  <p class="note">The race is one scene. <a href="bench/">The bench</a> has eight, each weighing one part of a frame, with GPU timers, intervals and results to keep. <a href="./">Back to cob3d</a></p>
 </main>
 <script type="module">
 const lanes = [['a', 'index.html?bench=1&still&ground=0&sky=0&size=1280x720'], ['b', 'three.html?bench=1&size=1280x720']];
