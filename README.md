@@ -134,7 +134,14 @@ own timer says what each engine's draw cost:
 | Many draws | 23.3 µs | 16.0 µs | 1.45× |
 
 Lighting costs about the same as three.js's, and the big sphere is quicker. The gap is in textures, and most of all in
-textures seen small, which cob3d read at full size. The empty frame's gap is about 5 µs. To load a fast card, set Load
+textures seen small, which cob3d read at full size. The empty frame's gap is about 5 µs.
+
+So each texture now keeps its smaller copies, a half, a quarter and so on, beside it in its table, and LIT reads the copy
+whose texels are nearest a pixel apart (`cobol/MIPS.cpy`). That is the same number of reads, from a small table that
+stays in the GPU's cache. With `blend` on, it reads two copies and blends them, as three.js does; on SwiftShader that
+doubles the texture time (four textures went to 1.43× three.js), so it is off unless asked for. On SwiftShader the
+one-copy reads cost a little arithmetic: four textures, near and far, went from 0.76× to 0.83×. What they save on a
+graphics card needs a run on one. To load a fast card, set Load
 on the bench to 32 or 128: each sample then draws that many frames and divides.
 
 CI's baseline stays SwiftShader's, because CI has no graphics card, and a baseline only means something against runs
