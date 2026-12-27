@@ -120,7 +120,7 @@ export async function parseGLTF(bytes, { base = '', fetchFile = defaultFetch } =
   };
 }
 
-/** Load a .glb or .gltf by address, and decode its textures to at most `textureSize` pixels a side. */
+/** Load a .glb or .gltf by address, and decode its textures to a power of two, at most `textureSize` pixels a side. */
 export async function loadGLTF(url, { textureSize = 1024 } = {}) {
   const href = new URL(url, globalThis.location?.href).href;
   const model = await parseGLTF(new Uint8Array(await defaultFetch(href)), { base: href });
@@ -144,7 +144,9 @@ export async function decodeTextures(model, textureSize = 1024) {
 
 async function decode({ bytes, mime }, most) {
   const blob = new Blob([bytes], { type: mime }), probe = await createImageBitmap(blob);
-  const k = Math.min(1, most / Math.max(probe.width, probe.height)), w = Math.max(1, Math.round(probe.width * k)), h = Math.max(1, Math.round(probe.height * k));
+  // Each side becomes the nearest power of two, at most `most`, so the texture can have smaller copies (mips.js).
+  const pow2 = n => Math.min(2 ** Math.floor(Math.log2(most)), 2 ** Math.round(Math.log2(Math.max(1, n))));
+  const w = pow2(probe.width), h = pow2(probe.height);
   probe.close?.();
   const bmp = await createImageBitmap(blob, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high', colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });

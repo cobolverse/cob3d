@@ -48,3 +48,20 @@ test('a model of a quarter of a million triangles', () => {
   assert.equal(m.triangleCount, 262144);
   assert.equal(m.vertexCount, 257 * 513);
 });
+
+test('a texture has its smaller copies beside it, each the average of four texels', async () => {
+  const { mipChain, texelRates } = await import('../src/mips.js');
+  const w = 8, h = 4, data = new Float32Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) data.set([((i % w) * 30) / 255, (Math.floor(i / w) * 60) / 255, 1, 1], i * 4);
+  const m = mipChain({ w, h, data });
+  assert.equal(m.levels, 3); assert.equal(m.wide, 12);
+  const at = (x, y) => Array.from(m.data.slice((y * m.wide + x) * 4, (y * m.wide + x) * 4 + 2), v => Math.round(v * 255));
+  assert.deepEqual(at(3, 2), [90, 120]);                 // the full size, as it was
+  assert.deepEqual(at(8, 0), [15, 30]);                  // half size, from x 8, y 0
+  assert.deepEqual(at(9, 1), [75, 150]);
+  assert.deepEqual(at(8, 2), [45, 90]);                  // a quarter, below it
+  assert.equal(mipChain({ w: 3, h: 2, data: new Float32Array(24) }).levels, 1);
+  // A 2-unit square with the texture once across it: half a texture unit for each unit.
+  const rates = texelRates([0, 0, 0, 1, 2, 0, 0, 1, 2, 2, 0, 1, 0, 2, 0, 1], [0, 0, 1, 0, 1, 1, 0, 1], [0, 1, 2, 0, 2, 3]);
+  for (const r of rates) assert.ok(Math.abs(r - 0.5) < 1e-6);
+});

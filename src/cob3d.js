@@ -8,11 +8,12 @@
 
 import { compile } from '../vendor/cobgl/src/cobgl.js';
 import { createStage } from '../vendor/cobgl/src/stage.js';
+import { mipChain, texelRates } from './mips.js';
 import { WIDE, meshBook, rangeBook, mapsBook, materialBook, mapName, MAPS } from './books.js';
 export { loadGLTF, parseGLTF, decodeTextures } from './gltf.js';
 
 export const PROGRAMS = ['SCENE', 'MESH', 'LIT', 'SKY', 'GROUND', 'COBBLES'];
-export const BOOKS = ['SCENE', 'GPU', 'LIGHTS', 'SURFACE', 'SHADING', 'LIGHTING', 'SAMPLE', 'TEXELS', 'AMBIENT'];
+export const BOOKS = ['SCENE', 'GPU', 'LIGHTS', 'SURFACE', 'SHADING', 'LIGHTING', 'SAMPLE', 'MIPS', 'TEXELS', 'AMBIENT'];
 const MAX_NODES = 64, MAX_LIGHTS = 4;
 
 /** The COBOL, as text: { programs: { NAME: source }, books: { NAME: source } }. */
@@ -131,9 +132,13 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
     const positions = Float32Array.from(m.positions);
     for (let v = 3; v < positions.length; v += 4) positions[v] = rank.get(positions[v]);
     const books = { MESH: meshBook(m.vertexCount, m.triangleCount) };
-    tables = { TRIANGLES: m.triangles, POSITIONS: positions, 'NORMALS-IN': m.normals, TANGENTS: m.tangents, UVS: m.uvs };
+    // Each corner's place on its texture, and its texel rate, which MIPS needs to choose a copy of the texture.
+    const rates = texelRates(m.positions, m.uvs, m.triangles), uvs = new Float32Array(m.vertexCount * 3);
+    for (let v = 0; v < m.vertexCount; v++) { uvs[v * 3] = m.uvs[v * 2]; uvs[v * 3 + 1] = m.uvs[v * 2 + 1]; uvs[v * 3 + 2] = rates[v]; }
+    tables = { TRIANGLES: m.triangles, POSITIONS: positions, 'NORMALS-IN': m.normals, TANGENTS: m.tangents, UVS: uvs };
+    const mats = m.materials.map(mat => ({ ...mat, maps: Object.fromEntries(MAPS.map(map => [map, mipChain(mat.maps[map])])) }));
     // One draw for each material, of its own triangles from the list of corners, with its own textures.
-    passes = m.materials.map((mat, i) => ({
+    passes = mats.map((mat, i) => ({
       name: `MATERIAL ${i + 1}`, vertex: sources.programs.MESH, pixel: sources.programs.LIT, vertexFile: 'MESH.cob', file: 'LIT.cob',
       books: { ...books, RANGE: rangeBook(mat.firstTriangle, indexed), MATERIAL: materialBook(mat), MAPS: mapsBook(mat) },
       ...(indexed ? { indices: m.triangles, first: mat.firstTriangle * 3 } : {}), count: mat.triangleCount * 3,
@@ -164,6 +169,7 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
       VIEW: weave(out.VIEW, [L.VIEW_X, L.VIEW_Y, L.VIEW_Z, L.VIEW_W]),
       'LIGHT-PLACES': weave(out['LIGHT-PLACES'], [L.PLACE_X, L.PLACE_Y, L.PLACE_Z, L.PLACE_KIND]),
       'LIGHT-COLORS': weave(out['LIGHT-COLORS'], [L.COLOR_R, L.COLOR_G, L.COLOR_B, L.COLOR_REACH]),
+      'VIEW-SPREAD': 2 * Math.tan(L.CAMERA_FOV * Math.PI / 360),
       'LIGHTS-ON': L.LIGHTS_ON, 'EYE-X': L.EYE_X, 'EYE-Y': L.EYE_Y, 'EYE-Z': L.EYE_Z,
       'HORIZON-Y': L.HORIZON_Y, 'SKY-TURN': L.SKY_TURN,
       'CENTRE-X': bounds?.centre[0] ?? 0, 'CENTRE-Z': bounds?.centre[2] ?? 0,
