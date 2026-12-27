@@ -20,10 +20,11 @@
   <section class="panel" aria-labelledby="setup-h">
     <h2 id="setup-h">Run</h2>
     <div class="controls">
-      <label>Size <select id="size"><option value="640x360">640 × 360</option><option value="1280x720" selected>1280 × 720</option><option value="1920x1080">1920 × 1080</option></select></label>
+      <label>Size <select id="size"><option value="640x360">640 × 360</option><option value="1280x720" selected>1280 × 720</option><option value="1920x1080">1920 × 1080</option><option value="2560x1440">2560 × 1440</option><option value="3840x2160">3840 × 2160</option></select></label>
       <label>Frames a run <select id="frames"><option>30</option><option selected>60</option><option>120</option></select></label>
       <label>Runs <select id="runs"><option>3</option><option selected>5</option><option>10</option></select></label>
       <label>Warm-up <select id="warm"><option>5</option><option selected>20</option><option>60</option></select></label>
+      <label title="Frames drawn for each sample, every number divided by them. A graphics card finishes one frame of these scenes in microseconds: draw more for its work to rise above the browser's clock.">Load <select id="load"><option value="1" selected>1 frame a sample</option><option value="8">8 frames</option><option value="32">32 frames</option><option value="128">128 frames</option></select></label>
     </div>
     <fieldset class="scenes" id="scenes"><legend>Scenes</legend></fieldset>
     <fieldset class="scenes" id="options"><legend>cob3d, to try either way on your GPU</legend>
@@ -69,6 +70,7 @@
       <li><b>Frames back to back</b>: a run's frames drawn with no wait between, as a game draws them, divided by the count. The CPU and the GPU overlap here.</li>
       <li><b>JavaScript per frame</b>: the time inside the engine's draw call: for cob3d, the SCENE program on the CPU, the tables and the uniforms handed to the GPU.</li>
       <li><b>First frame</b>: compiling every shader and drawing once. For cob3d that includes compiling the COBOL to GLSL. Browsers keep compiled shaders, so a second run can be faster.</li>
+      <li><b>Load</b>: each sample draws the frame that many times, and every figure is divided by it. On a graphics card a frame of these scenes takes microseconds, below the browser's clock (often 0.1 ms) and the wait for the GPU, so one frame a sample mostly measures those; 32 frames a sample at 1920 × 1080 or more measures the GPU.</li>
       <li>Each figure is a median, and its interval comes from resampling the frames 2,000 times. A warm-up comes first and isn't counted. A software GPU, such as SwiftShader, is named: it is much slower than a graphics card, and the two engines don't slow down by the same amount on it.</li>
     </ul>
   </section>

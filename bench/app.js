@@ -19,7 +19,7 @@ for (const s of SCENES) {
   label.title = s.weighs;
   $('scenes').append(label);
 }
-for (const [k, id] of [['size', 'size'], ['frames', 'frames'], ['runs', 'runs'], ['warm', 'warm']]) if (q.get(k)) { const o = [...$(id).options].find(o => o.value === q.get(k)); if (o) $(id).value = q.get(k); else $(id).append(new Option(q.get(k), q.get(k), true, true)); }
+for (const [k, id] of [['size', 'size'], ['frames', 'frames'], ['runs', 'runs'], ['warm', 'warm'], ['load', 'load']]) if (q.get(k)) { const o = [...$(id).options].find(o => o.value === q.get(k)); if (o) $(id).value = q.get(k); else $(id).append(new Option(q.get(k), q.get(k), true, true)); }
 for (const k of ['indexed', 'direct']) if (q.get(k) === '0') $(k).checked = false;
 if (q.get('scenes')) for (const box of $('scenes').querySelectorAll('input')) box.checked = q.get('scenes').split(',').includes(box.value);
 
@@ -39,12 +39,12 @@ async function build() {
 }
 
 async function run() {
-  const [w, h] = $('size').value.split('x').map(Number), frames = +$('frames').value, runs = +$('runs').value, warm = +$('warm').value;
+  const [w, h] = $('size').value.split('x').map(Number), frames = +$('frames').value, runs = +$('runs').value, warm = +$('warm').value, load = +$('load').value;
   const ids = [...$('scenes').querySelectorAll('input:checked')].map(b => b.value);
   if (!ids.length) { say('Pick at least one scene.'); return null; }
   stopping = false; $('go').disabled = true; $('stop').hidden = false;
   const options = { indexed: $('indexed').checked, direct: $('direct').checked };
-  const data = { suite: 'cob3d-bench', version: 1, when: new Date().toISOString(), build: await build(), settings: { width: w, height: h, frames, runs, warm, cob3d: options }, env: { userAgent: navigator.userAgent }, results: [] };
+  const data = { suite: 'cob3d-bench', version: 1, when: new Date().toISOString(), build: await build(), settings: { width: w, height: h, frames, runs, warm, load, cob3d: options }, env: { userAgent: navigator.userAgent }, results: [] };
   const off = Object.entries(options).filter(([, v]) => !v).map(([k]) => k);
   const label = `This browser, just now${off.length ? ` (cob3d without ${off.join(', ')})` : ''}`, entry = { label, data };
   const jobs = ids.flatMap(id => ENGINES.map(([engine]) => ({ id, engine })));
@@ -52,7 +52,7 @@ async function run() {
     const { id, engine } = jobs[k], title = SCENES.find(s => s.id === id).title;
     say(`${k + 1} of ${jobs.length}: ${title}, in ${engine === 'three' ? 'three.js' : 'cob3d'}…`);
     $('bar').style.width = `${(k / jobs.length) * 100}%`;
-    const r = await one({ scene: id, engine, w, h, frames, runs, warm, indexed: options.indexed ? 1 : 0, direct: options.direct ? 1 : 0 });
+    const r = await one({ scene: id, engine, w, h, frames, runs, warm, load, indexed: options.indexed ? 1 : 0, direct: options.direct ? 1 : 0 });
     $('lane').src = 'about:blank';                    // one engine on the GPU at a time
     await new Promise(res => setTimeout(res, 150));
     data.results.push(r);
@@ -63,6 +63,8 @@ async function run() {
   $('bar').style.width = '100%';
   $('go').disabled = false; $('stop').hidden = true; $('save').disabled = false;
   const failed = data.results.filter(r => r.error);
+  const quick = data.results.filter(r => !r.error && (r.gpu?.median ?? r.frame?.median ?? 1) < 0.15).length;
+  if (!stopping && !failed.length && quick > data.results.length / 2 && load < 32) { say(`Done, on ${data.env.gpu ?? 'this GPU'}. Most frames took under 0.15 ms, which is near the browser's clock: run it again with a load of 32 frames a sample, at 1920 × 1080 or more, to measure the GPU.`); return data; }
   say(stopping ? 'Stopped.' : failed.length ? `Done, but ${failed.length} run${failed.length > 1 ? 's' : ''} failed: ${failed.map(r => `${r.scene} in ${r.engine}: ${r.error}`).join('; ')}` : `Done: ${data.results.length} runs on ${data.env.gpu ?? 'this GPU'}.`);
   return data;
 }
@@ -80,7 +82,7 @@ function refreshSets(pick) {
 const setOf = label => sets.find(s => s.label === label)?.data;
 
 async function bundled() {
-  for (const [file, label] of [['results/ci.json', 'CI, latest build (software GPU)'], ['baseline.json', 'Baseline, committed (software GPU)'], ['results/before.json', 'Before the speedups, Dec 26 (software GPU)']]) {
+  for (const [file, label] of [['results/ci.json', 'CI, latest build (software GPU)'], ['baseline.json', 'Baseline, committed (software GPU)'], ['results/before.json', 'Before the speedups, Dec 26 (software GPU)'], ['results/rtx5080.json', 'RTX 5080, Edge on Windows, Dec 26 (one frame a sample)']]) {
     try { const r = await fetch(file); if (r.ok) sets.push({ label, data: await r.json() }); } catch {}
   }
   refreshSets();
@@ -108,7 +110,7 @@ function render() {
   const data = setOf($('which').value), then = setOf($('against').value), m = $('metric').value;
   if (!data) { $('env').textContent = 'No results yet: run the bench, or import a file.'; $('table').innerHTML = ''; $('chart').innerHTML = ''; return; }
   const e = data.env ?? {}, st = data.settings ?? {};
-  $('env').innerHTML = `${esc(e.gpu ?? 'unknown GPU')}${e.software ? ' <span class="soft">(a software GPU: no graphics card)</span>' : ''} · ${st.width}×${st.height} · ${st.runs} runs of ${st.frames} frames after ${st.warm} · GPU timer ${e.timer ? 'given' : 'not given by this browser'}${Object.entries(st.cob3d ?? {}).filter(([, v]) => !v).map(([k]) => ` · cob3d without ${k}`).join('')} · ${esc((data.when ?? '').slice(0, 16).replace('T', ' '))}${data.build?.commit ? ` · cob3d ${esc(data.build.commit.slice(0, 7))}` : ''}`;
+  $('env').innerHTML = `${esc(e.gpu ?? 'unknown GPU')}${e.software ? ' <span class="soft">(a software GPU: no graphics card)</span>' : ''} · ${st.width}×${st.height} · ${st.runs} runs of ${st.frames} frames after ${st.warm}${st.load > 1 ? `, ${st.load} frames a sample` : ''} · GPU timer ${e.timer ? 'given' : 'not given by this browser'}${Object.entries(st.cob3d ?? {}).filter(([, v]) => !v).map(([k]) => ` · cob3d without ${k}`).join('')} · ${esc((data.when ?? '').slice(0, 16).replace('T', ' '))}${data.build?.commit ? ` · cob3d ${esc(data.build.commit.slice(0, 7))}` : ''}`;
   const rows = SCENES.filter(s => find(data, s.id, 'cob3d') || find(data, s.id, 'three'));
   const head = ['Scene', `cob3d`, `three.js`, 'cob3d ÷ three.js', ...(then ? ['Then', 'Change'] : []), 'GPU time', 'JavaScript', 'First frame'];
   $('table').innerHTML = `<thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(s => {
