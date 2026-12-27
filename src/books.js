@@ -50,7 +50,7 @@ export function mapsBook(material) {
 }
 
 /** MATERIAL: one material's numbers. The ones with a VALUE are dials. */
-export function materialBook(material) {
+export function materialBook(material, { blend = true } = {}) {
   const f = material.factors, dial = (name, v, lo, hi) => [`01 ${name.padEnd(22)} COMP-1 VALUE ${num(v)}.`,
     ...(lo === undefined ? [] : [`   88 ${(name + '-RANGE').padEnd(19)} VALUE ${num(lo)} THRU ${num(hi)}.`])];
   return card([
@@ -58,6 +58,7 @@ export function materialBook(material) {
     ...MAPS.flatMap(map => { const { w, h, levels = 1 } = material.maps[map];
       return [`78 ${map}-W VALUE ${w}.`, `78 ${map}-H VALUE ${h}.`, `78 ${map}-SIZE VALUE ${Math.max(w, h)}.`, `78 ${map}-LEVELS VALUE ${levels}.`]; }),
     ...MAPS.map(map => `78 HAS-${map} VALUE ${material.maps[map].given ? 1 : 0}.`),
+    `78 BLEND-LEVELS VALUE ${blend ? 1 : 0}.`,
     `78 OCCLUSION-IN-ORM VALUE ${f.occlusionInOrm ? 1 : 0}.`,
     ...dial('BASE-FACTOR-R', f.base[0]), ...dial('BASE-FACTOR-G', f.base[1]), ...dial('BASE-FACTOR-B', f.base[2]),
     ...dial('ROUGH-FACTOR', f.roughness, 0, 1), ...dial('METAL-FACTOR', f.metalness, 0, 1),

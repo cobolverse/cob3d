@@ -3,7 +3,8 @@
       * on (cob3d lays them out as it loads the model). This reads
       * the two copies whose texels are nearest a pixel apart on the
       * screen, between their texels (bilinear), and blends the two
-      * (trilinear), as a GPU's own sampler does.
+      * (trilinear), as a GPU's own sampler does. With BLEND-LEVELS
+      * 0, it reads the one nearest copy, half the reads.
       *
       * A material COPYs it once for each texture, REPLACING
       * SAMPLE-THE-MAP, READ-THE-LEVEL, THE-MAP-W, THE-MAP-H,
@@ -14,8 +15,13 @@
                        * THE-MAP-SIZE, 0.000001)) / 0.69314718
            COMPUTE LOD = FUNCTION MAX(0,
                          FUNCTION MIN(LOD, THE-MAP-LEVELS - 1))
-           COMPUTE LEVEL-NO = FUNCTION INTEGER(LOD)
-           COMPUTE LOD-MIX = LOD - LEVEL-NO
+           IF BLEND-LEVELS = 0
+               COMPUTE LEVEL-NO = FUNCTION INTEGER(LOD + 0.5)
+               MOVE 0 TO LOD-MIX
+           ELSE
+               COMPUTE LEVEL-NO = FUNCTION INTEGER(LOD)
+               COMPUTE LOD-MIX = LOD - LEVEL-NO
+           END-IF
            PERFORM READ-THE-LEVEL
            IF LOD-MIX > 0.01
                MOVE TEXEL TO TEXEL-LOW

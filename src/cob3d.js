@@ -38,7 +38,7 @@ function weave(out, fields) {
 
 /** Everything but the GPU: SCENE on the CPU, and what each frame hands the GPU. A browser
  *  wraps it in createEngine; test/reference.mjs draws the same frames with no GPU at all. */
-export function createCore(sources, { ground = true, sky = true, aspect = () => 1, indexed = true } = {}) {
+export function createCore(sources, { ground = true, sky = true, aspect = () => 1, indexed = true, blend = false } = {}) {
   const { L, RUN } = sceneProgram(sources);
   let names = [], passes = [], model = null, last = null, bounds = null, tables = {};
   const out = { WORLD: new Float32Array(MAX_NODES * 16), 'NORMALS-TO': new Float32Array(MAX_NODES * 9), VIEW: new Float32Array(16),
@@ -140,7 +140,7 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
     // One draw for each material, of its own triangles from the list of corners, with its own textures.
     passes = mats.map((mat, i) => ({
       name: `MATERIAL ${i + 1}`, vertex: sources.programs.MESH, pixel: sources.programs.LIT, vertexFile: 'MESH.cob', file: 'LIT.cob',
-      books: { ...books, RANGE: rangeBook(mat.firstTriangle, indexed), MATERIAL: materialBook(mat), MAPS: mapsBook(mat) },
+      books: { ...books, RANGE: rangeBook(mat.firstTriangle, indexed), MATERIAL: materialBook(mat, { blend }), MAPS: mapsBook(mat) },
       ...(indexed ? { indices: m.triangles, first: mat.firstTriangle * 3 } : {}), count: mat.triangleCount * 3,
       values: Object.fromEntries(MAPS.map(map => [mapName(map), mat.maps[map].data])),
       depth: true, cull: mat.doubleSided ? 'none' : 'back',
@@ -184,14 +184,14 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
 }
 
 /** The engine on a canvas: createCore, and cobgl's stage to draw it. */
-export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true, indexed = true, antialias = false } = {}) {
+export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true, indexed = true, blend = false, antialias = false } = {}) {
   sources ??= await loadSources();
   // `direct` draws straight on the canvas, with no picture in between to copy at the end. Then stage.read()
   // has to come in the same task as the frame, before the browser shows it. `antialias` smooths the edges of
   // what is drawn straight on the canvas (multisampling), at a cost.
   const stage = createStage(canvas, { books: sources.books, size, direct, antialias, ...(pixelRatio ? { pixelRatio } : {}) });
   const aspect = () => { const [w, h] = stage.size; return w > 0 && h > 0 ? w / h : canvas.clientWidth / Math.max(1, canvas.clientHeight); };
-  const core = createCore(sources, { ground, sky, aspect, indexed });
+  const core = createCore(sources, { ground, sky, aspect, indexed, blend });
   const start = performance.now();
   return {
     ...core, stage, gl: stage.gl, sources,

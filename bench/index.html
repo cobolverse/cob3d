@@ -30,6 +30,7 @@
     <fieldset class="scenes" id="options"><legend>cob3d, to try either way on your GPU</legend>
       <label title="Each material is drawn from the model's list of corners, so the GPU works a shared corner out once. Off: three CALLs of MESH for each triangle."><input type="checkbox" id="indexed" checked> Draw from a list of corners</label>
       <label title="Draw straight on the canvas. Off: draw a picture, then copy it to the canvas."><input type="checkbox" id="direct" checked> Draw straight on the canvas</label>
+      <label title="Textures far away read from two of their smaller copies and blend them (trilinear), as three.js does. Off: from the nearest copy, half the reads."><input type="checkbox" id="blend"> Blend two texture copies</label>
     </fieldset>
     <div class="actions">
       <button id="go" type="button" class="primary">Run the bench</button>

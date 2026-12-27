@@ -21,6 +21,7 @@ for (const s of SCENES) {
 }
 for (const [k, id] of [['size', 'size'], ['frames', 'frames'], ['runs', 'runs'], ['warm', 'warm'], ['load', 'load']]) if (q.get(k)) { const o = [...$(id).options].find(o => o.value === q.get(k)); if (o) $(id).value = q.get(k); else $(id).append(new Option(q.get(k), q.get(k), true, true)); }
 for (const k of ['indexed', 'direct']) if (q.get(k) === '0') $(k).checked = false;
+if (q.get('blend') === '1') $('blend').checked = true;
 if (q.get('scenes')) for (const box of $('scenes').querySelectorAll('input')) box.checked = q.get('scenes').split(',').includes(box.value);
 
 /* ---------------------------------------------------------------- running */
@@ -43,7 +44,7 @@ async function run() {
   const ids = [...$('scenes').querySelectorAll('input:checked')].map(b => b.value);
   if (!ids.length) { say('Pick at least one scene.'); return null; }
   stopping = false; $('go').disabled = true; $('stop').hidden = false;
-  const options = { indexed: $('indexed').checked, direct: $('direct').checked };
+  const options = { indexed: $('indexed').checked, direct: $('direct').checked, blend: $('blend').checked };
   const data = { suite: 'cob3d-bench', version: 1, when: new Date().toISOString(), build: await build(), settings: { width: w, height: h, frames, runs, warm, load, cob3d: options }, env: { userAgent: navigator.userAgent }, results: [] };
   const off = Object.entries(options).filter(([, v]) => !v).map(([k]) => k);
   const label = `This browser, just now${off.length ? ` (cob3d without ${off.join(', ')})` : ''}`, entry = { label, data };
@@ -52,7 +53,7 @@ async function run() {
     const { id, engine } = jobs[k], title = SCENES.find(s => s.id === id).title;
     say(`${k + 1} of ${jobs.length}: ${title}, in ${engine === 'three' ? 'three.js' : 'cob3d'}…`);
     $('bar').style.width = `${(k / jobs.length) * 100}%`;
-    const r = await one({ scene: id, engine, w, h, frames, runs, warm, load, indexed: options.indexed ? 1 : 0, direct: options.direct ? 1 : 0 });
+    const r = await one({ scene: id, engine, w, h, frames, runs, warm, load, indexed: options.indexed ? 1 : 0, direct: options.direct ? 1 : 0, blend: options.blend ? 1 : 0 });
     $('lane').src = 'about:blank';                    // one engine on the GPU at a time
     await new Promise(res => setTimeout(res, 150));
     data.results.push(r);
