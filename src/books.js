@@ -29,7 +29,7 @@ export function meshBook(vertices, triangles) {
     ...table('POSITIONS', 'POS', vertices, ['POS-X', 'POS-Y', 'POS-Z', 'POS-NODE']),
     ...table('NORMALS-IN', 'NRM', vertices, ['NRM-X', 'NRM-Y', 'NRM-Z']),
     ...table('TANGENTS', 'TAN', vertices, ['TAN-X', 'TAN-Y', 'TAN-Z', 'TAN-W']),
-    ...table('UVS', 'UV', vertices, ['UV-U', 'UV-V']),
+    ...table('UVS', 'UV', vertices, ['UV-U', 'UV-V', 'UV-RATE']),
   ]);
 }
 
@@ -39,24 +39,26 @@ export const rangeBook = (first, fromList) => card([`78 FROM-LIST VALUE ${fromLi
 export const MAPS = ['BASE', 'ORM', 'BUMP', 'LAMP'];
 export const mapName = map => `MAP-${map}`;
 
-/** MAPS: one material's four textures, as tables. Every material calls them by the same names, and each
+/** MAPS: one material's four textures, as tables, each with its smaller copies beside it (see mips.js). Every material calls them by the same names, and each
  *  material's draw hands the GPU its own, so materials whose textures are the same size share one program. */
 export function mapsBook(material) {
   return card(MAPS.flatMap(map => {
-    const { w, h } = material.maps[map];
-    return [`01 ${mapName(map)}.`, `   05 ${map}-ROW OCCURS ${h} TIMES.`, `      10 ${map}-TEXEL OCCURS ${w} TIMES.`,
+    const { w, h, wide = w } = material.maps[map];
+    return [`01 ${mapName(map)}.`, `   05 ${map}-ROW OCCURS ${h} TIMES.`, `      10 ${map}-TEXEL OCCURS ${wide} TIMES.`,
       ...['R', 'G', 'B', 'A'].map(c => `         15 ${map}-${c}`.padEnd(30) + ' COMP-1.')];
   }));
 }
 
 /** MATERIAL: one material's numbers. The ones with a VALUE are dials. */
-export function materialBook(material) {
+export function materialBook(material, { blend = true } = {}) {
   const f = material.factors, dial = (name, v, lo, hi) => [`01 ${name.padEnd(22)} COMP-1 VALUE ${num(v)}.`,
     ...(lo === undefined ? [] : [`   88 ${(name + '-RANGE').padEnd(19)} VALUE ${num(lo)} THRU ${num(hi)}.`])];
   return card([
     `* MATERIAL ${material.name.replace(/[^\w .-]/g, '').slice(0, 40)}: written by cob3d.`,
-    ...MAPS.flatMap(map => [`78 ${map}-W VALUE ${material.maps[map].w}.`, `78 ${map}-H VALUE ${material.maps[map].h}.`]),
+    ...MAPS.flatMap(map => { const { w, h, levels = 1 } = material.maps[map];
+      return [`78 ${map}-W VALUE ${w}.`, `78 ${map}-H VALUE ${h}.`, `78 ${map}-SIZE VALUE ${Math.max(w, h)}.`, `78 ${map}-LEVELS VALUE ${levels}.`]; }),
     ...MAPS.map(map => `78 HAS-${map} VALUE ${material.maps[map].given ? 1 : 0}.`),
+    `78 BLEND-LEVELS VALUE ${blend ? 1 : 0}.`,
     `78 OCCLUSION-IN-ORM VALUE ${f.occlusionInOrm ? 1 : 0}.`,
     ...dial('BASE-FACTOR-R', f.base[0]), ...dial('BASE-FACTOR-G', f.base[1]), ...dial('BASE-FACTOR-B', f.base[2]),
     ...dial('ROUGH-FACTOR', f.roughness, 0, 1), ...dial('METAL-FACTOR', f.metalness, 0, 1),

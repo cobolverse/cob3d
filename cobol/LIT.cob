@@ -28,6 +28,10 @@
        COPY SURFACE.
        COPY MAPS.
        COPY LIGHTS.
+      * How tall the screen is, in pixels, and how tall the view is
+      * one unit in front of the eye: a pixel's size in the world.
+       01 SCREEN-H                 COMP-1.
+       01 VIEW-SPREAD              COMP-1.
        01 COLOR-OUT.
           05 OUT-R                 COMP-1.
           05 OUT-G                 COMP-1.
@@ -35,6 +39,9 @@
        PROCEDURE DIVISION USING SPOT FACING GRAIN TEXTURE-AT
                                 COLOR-OUT.
        MAIN-LINE.
+           IF HAS-BASE + HAS-ORM + HAS-BUMP + HAS-LAMP > 0
+               PERFORM FIND-THE-TEXEL-SPAN
+           END-IF
            PERFORM READ-THE-MATERIAL
            PERFORM FIND-THE-NORMAL
            PERFORM LIGHT-THE-SURFACE
@@ -42,6 +49,22 @@
            MOVE SHADE-G TO OUT-G
            MOVE SHADE-B TO OUT-B
            GOBACK.
+
+      * How much of the texture one pixel covers: a pixel's size at
+      * this distance, longer where the surface leans away from the
+      * eye, in texture units. MIPS picks the copy that fits it.
+       FIND-THE-TEXEL-SPAN.
+           COMPUTE AC-X = EYE-X - SPOT-X
+           COMPUTE AC-Y = EYE-Y - SPOT-Y
+           COMPUTE AC-Z = EYE-Z - SPOT-Z
+           COMPUTE LENGTH-OF = FUNCTION SQRT(AC-X ** 2 + AC-Y ** 2
+                             + AC-Z ** 2) + 0.000001
+           COMPUTE TEXEL-SPAN = FUNCTION ABS(AC-X * FACING-X
+                   + AC-Y * FACING-Y + AC-Z * FACING-Z)
+                   / (LENGTH-OF * (FUNCTION SQRT(FACING-X ** 2
+                   + FACING-Y ** 2 + FACING-Z ** 2) + 0.000001))
+           COMPUTE TEXEL-SPAN = LENGTH-OF * VIEW-SPREAD / SCREEN-H
+                   / FUNCTION MAX(TEXEL-SPAN, 0.05) * TEX-RATE.
 
       * Colours in a texture are gamma-encoded, so they are decoded
       * before any light is added up.
@@ -120,16 +143,28 @@
                END-IF
            END-IF.
 
-       COPY SAMPLE REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-BASE==
+       COPY MIPS REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-BASE==
+           ==READ-THE-LEVEL== BY ==READ-BASE-LEVEL==
            ==THE-MAP-W== BY ==BASE-W== ==THE-MAP-H== BY ==BASE-H==
+           ==THE-MAP-SIZE== BY ==BASE-SIZE==
+           ==THE-MAP-LEVELS== BY ==BASE-LEVELS==
            ==THE-MAP-TEXEL== BY ==BASE-TEXEL==.
-       COPY SAMPLE REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-ORM==
+       COPY MIPS REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-ORM==
+           ==READ-THE-LEVEL== BY ==READ-ORM-LEVEL==
            ==THE-MAP-W== BY ==ORM-W== ==THE-MAP-H== BY ==ORM-H==
+           ==THE-MAP-SIZE== BY ==ORM-SIZE==
+           ==THE-MAP-LEVELS== BY ==ORM-LEVELS==
            ==THE-MAP-TEXEL== BY ==ORM-TEXEL==.
-       COPY SAMPLE REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-BUMP==
+       COPY MIPS REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-BUMP==
+           ==READ-THE-LEVEL== BY ==READ-BUMP-LEVEL==
            ==THE-MAP-W== BY ==BUMP-W== ==THE-MAP-H== BY ==BUMP-H==
+           ==THE-MAP-SIZE== BY ==BUMP-SIZE==
+           ==THE-MAP-LEVELS== BY ==BUMP-LEVELS==
            ==THE-MAP-TEXEL== BY ==BUMP-TEXEL==.
-       COPY SAMPLE REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-LAMP==
+       COPY MIPS REPLACING ==SAMPLE-THE-MAP== BY ==SAMPLE-LAMP==
+           ==READ-THE-LEVEL== BY ==READ-LAMP-LEVEL==
            ==THE-MAP-W== BY ==LAMP-W== ==THE-MAP-H== BY ==LAMP-H==
+           ==THE-MAP-SIZE== BY ==LAMP-SIZE==
+           ==THE-MAP-LEVELS== BY ==LAMP-LEVELS==
            ==THE-MAP-TEXEL== BY ==LAMP-TEXEL==.
        COPY LIGHTING.

@@ -51,7 +51,7 @@ requestAnimationFrame(function tick() { engine.frame(); requestAnimationFrame(ti
 | `engine.L` | SCENE's `LINKAGE SECTION`, as cobgl's JavaScript target has it: the whole scene graph, to read or change |
 | `engine.dials`, `engine.stage.turn(name, value)` | every `VALUE` with an 88 range, such as `EXPOSURE` or `WETNESS`, and a way to turn it without compiling |
 | `createCore(sources)` | everything but the GPU, for tests and for the reference renderer |
-| `createEngine(canvas, { direct, antialias, indexed })` | `direct` (on) draws straight on the canvas, so `engine.stage.read()` has to come in the same task as the frame; `antialias` (off) smooths edges by multisampling; `indexed` (on) draws from the model's list of corners. Off, MESH is called three times a triangle, which SwiftShader runs faster for very dense meshes |
+| `createEngine(canvas, { direct, antialias, indexed, blend })` | `direct` (on) draws straight on the canvas, so `engine.stage.read()` has to come in the same task as the frame; `antialias` (off) smooths edges by multisampling; `indexed` (on) draws from the model's list of corners. Off, MESH is called three times a triangle, which SwiftShader runs faster for very dense meshes; `blend` (off) reads a texture seen small from two of its smaller copies and blends them, as three.js does, where off reads the nearest one |
 
 A material of your own is a pixel program that `COPY`s `SHADING`, `LIGHTS` and `AMBIENT`, fills in `SHADE-NORMAL`,
 `ALBEDO`, `METALNESS`, `ROUGHNESS`, `OCCLUSION` and `GLOW`, `PERFORM`s `LIGHT-THE-SURFACE` and `COPY`s `LIGHTING`
@@ -113,6 +113,39 @@ context before the engine does, which had made cob3d draw the race 4× multisamp
 A software GPU is not a graphics card, and the two engines don't slow down by the same amount on one: on SwiftShader,
 reading a texture in COBOL costs about what the GPU's own filtering costs, and on a graphics card it costs more. Run the
 bench on yours and keep the JSON; the bench page holds it against CI's.
+
+### On a graphics card
+
+[`bench/results/rtx5080.json`](bench/results/rtx5080.json) is a run on an RTX 5080 (Edge on Windows, at 1280 by 720,
+of commit 208cb9f, before the mipmaps below), and it is on the bench page as a set to compare with. On a card that fast,
+every scene's frame takes 0.2 to 0.5 ms for both engines, and that is mostly the wait for the GPU to hand back a pixel,
+not drawing. So the frame time can make cob3d look 2 or 3 times slower when the work differs by microseconds. The GPU's
+own timer says what each engine's draw cost:
+
+| Scene | cob3d GPU time | three.js | cob3d ÷ three.js |
+|---|---|---|---|
+| The lantern | 23.0 µs | 8.6 µs | 2.67× |
+| An empty frame | 8.0 µs | 2.6 µs | 3.1× |
+| Every pixel, one light | 19.3 µs | 16.4 µs | 1.18× |
+| Every pixel, four lights | 30.8 µs | 29.0 µs | 1.06× |
+| Every pixel, four textures | 33.4 µs | 24.3 µs | 1.38× |
+| Textures, far away | 82.6 µs | 22.6 µs | 3.65× |
+| Many vertices | 27.4 µs | 55.5 µs | 0.49× |
+| Many draws | 23.3 µs | 16.0 µs | 1.45× |
+
+Lighting costs about the same as three.js's, and the big sphere is quicker. The gap is in textures, and most of all in
+textures seen small, which cob3d read at full size. The empty frame's gap is about 5 µs.
+
+So each texture now keeps its smaller copies, a half, a quarter and so on, beside it in its table, and LIT reads the copy
+whose texels are nearest a pixel apart (`cobol/MIPS.cpy`). That is the same number of reads, from a small table that
+stays in the GPU's cache. With `blend` on, it reads two copies and blends them, as three.js does; on SwiftShader that
+doubles the texture time (four textures went to 1.43× three.js), so it is off unless asked for. On SwiftShader the
+one-copy reads cost a little arithmetic: four textures, near and far, went from 0.76× to 0.83×. What they save on a
+graphics card needs a run on one. To load a fast card, set Load
+on the bench to 32 or 128: each sample then draws that many frames and divides.
+
+CI's baseline stays SwiftShader's, because CI has no graphics card, and a baseline only means something against runs
+on the same machine.
 
 ## Credits
 

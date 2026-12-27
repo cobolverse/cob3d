@@ -61,7 +61,7 @@ let sources;
 async function cob3dEngine({ canvas, w, h, options = {} }) {
   const lib = await import('../src/cob3d.js');
   sources ??= await lib.loadSources(new URL('../cobol/', import.meta.url));
-  const engine = await lib.createEngine(canvas, { sources, size: [w, h], ground: false, sky: false, indexed: options.indexed !== false, direct: options.direct !== false });
+  const engine = await lib.createEngine(canvas, { sources, size: [w, h], ground: false, sky: false, indexed: options.indexed !== false, direct: options.direct !== false, blend: !!options.blend });
   return { lib, engine };
 }
 const counts = engine => ({ triangles: engine.counts.triangles, draws: engine.counts.materials });

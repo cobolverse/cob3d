@@ -35,6 +35,7 @@
        01 UV-IN.
           05 UI-U                  COMP-1.
           05 UI-V                  COMP-1.
+          05 UI-RATE               COMP-1.
        01 COLUMN-1.
           05 M1-X                  COMP-1.
           05 M1-Y                  COMP-1.
@@ -106,7 +107,8 @@
            END-EVALUATE.
 
       * The node's matrix moves the corner; its normal matrix turns
-      * the way it faces; the matrix turns the grain too.
+      * the way it faces; the matrix turns the grain too, and its
+      * size spreads the texture over more of the world.
        INTO-THE-WORLD.
            MOVE WORLD-COLUMN(NODE-NO, 1) TO COLUMN-1
            MOVE WORLD-COLUMN(NODE-NO, 2) TO COLUMN-2
@@ -132,7 +134,9 @@
            COMPUTE GRAIN-Z = M1-Z * TI-X + M2-Z * TI-Y + M3-Z * TI-Z
            MOVE TI-W TO GRAIN-W
            MOVE UI-U TO TEX-U
-           MOVE UI-V TO TEX-V.
+           MOVE UI-V TO TEX-V
+           COMPUTE TEX-RATE = UI-RATE / (FUNCTION SQRT(M1-X ** 2
+                            + M1-Y ** 2 + M1-Z ** 2) + 0.000001).
 
       * The camera and its lens, in one matrix, put it on screen.
        ONTO-THE-SCREEN.

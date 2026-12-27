@@ -8,11 +8,12 @@
 
 import { compile } from '../vendor/cobgl/src/cobgl.js';
 import { createStage } from '../vendor/cobgl/src/stage.js';
+import { mipChain, texelRates } from './mips.js';
 import { WIDE, meshBook, rangeBook, mapsBook, materialBook, mapName, MAPS } from './books.js';
 export { loadGLTF, parseGLTF, decodeTextures } from './gltf.js';
 
 export const PROGRAMS = ['SCENE', 'MESH', 'LIT', 'SKY', 'GROUND', 'COBBLES'];
-export const BOOKS = ['SCENE', 'GPU', 'LIGHTS', 'SURFACE', 'SHADING', 'LIGHTING', 'SAMPLE', 'TEXELS', 'AMBIENT'];
+export const BOOKS = ['SCENE', 'GPU', 'LIGHTS', 'SURFACE', 'SHADING', 'LIGHTING', 'SAMPLE', 'MIPS', 'TEXELS', 'AMBIENT'];
 const MAX_NODES = 64, MAX_LIGHTS = 4;
 
 /** The COBOL, as text: { programs: { NAME: source }, books: { NAME: source } }. */
@@ -37,7 +38,7 @@ function weave(out, fields) {
 
 /** Everything but the GPU: SCENE on the CPU, and what each frame hands the GPU. A browser
  *  wraps it in createEngine; test/reference.mjs draws the same frames with no GPU at all. */
-export function createCore(sources, { ground = true, sky = true, aspect = () => 1, indexed = true } = {}) {
+export function createCore(sources, { ground = true, sky = true, aspect = () => 1, indexed = true, blend = false } = {}) {
   const { L, RUN } = sceneProgram(sources);
   let names = [], passes = [], model = null, last = null, bounds = null, tables = {};
   const out = { WORLD: new Float32Array(MAX_NODES * 16), 'NORMALS-TO': new Float32Array(MAX_NODES * 9), VIEW: new Float32Array(16),
@@ -131,11 +132,15 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
     const positions = Float32Array.from(m.positions);
     for (let v = 3; v < positions.length; v += 4) positions[v] = rank.get(positions[v]);
     const books = { MESH: meshBook(m.vertexCount, m.triangleCount) };
-    tables = { TRIANGLES: m.triangles, POSITIONS: positions, 'NORMALS-IN': m.normals, TANGENTS: m.tangents, UVS: m.uvs };
+    // Each corner's place on its texture, and its texel rate, which MIPS needs to choose a copy of the texture.
+    const rates = texelRates(m.positions, m.uvs, m.triangles), uvs = new Float32Array(m.vertexCount * 3);
+    for (let v = 0; v < m.vertexCount; v++) { uvs[v * 3] = m.uvs[v * 2]; uvs[v * 3 + 1] = m.uvs[v * 2 + 1]; uvs[v * 3 + 2] = rates[v]; }
+    tables = { TRIANGLES: m.triangles, POSITIONS: positions, 'NORMALS-IN': m.normals, TANGENTS: m.tangents, UVS: uvs };
+    const mats = m.materials.map(mat => ({ ...mat, maps: Object.fromEntries(MAPS.map(map => [map, mipChain(mat.maps[map])])) }));
     // One draw for each material, of its own triangles from the list of corners, with its own textures.
-    passes = m.materials.map((mat, i) => ({
+    passes = mats.map((mat, i) => ({
       name: `MATERIAL ${i + 1}`, vertex: sources.programs.MESH, pixel: sources.programs.LIT, vertexFile: 'MESH.cob', file: 'LIT.cob',
-      books: { ...books, RANGE: rangeBook(mat.firstTriangle, indexed), MATERIAL: materialBook(mat), MAPS: mapsBook(mat) },
+      books: { ...books, RANGE: rangeBook(mat.firstTriangle, indexed), MATERIAL: materialBook(mat, { blend }), MAPS: mapsBook(mat) },
       ...(indexed ? { indices: m.triangles, first: mat.firstTriangle * 3 } : {}), count: mat.triangleCount * 3,
       values: Object.fromEntries(MAPS.map(map => [mapName(map), mat.maps[map].data])),
       depth: true, cull: mat.doubleSided ? 'none' : 'back',
@@ -164,6 +169,7 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
       VIEW: weave(out.VIEW, [L.VIEW_X, L.VIEW_Y, L.VIEW_Z, L.VIEW_W]),
       'LIGHT-PLACES': weave(out['LIGHT-PLACES'], [L.PLACE_X, L.PLACE_Y, L.PLACE_Z, L.PLACE_KIND]),
       'LIGHT-COLORS': weave(out['LIGHT-COLORS'], [L.COLOR_R, L.COLOR_G, L.COLOR_B, L.COLOR_REACH]),
+      'VIEW-SPREAD': 2 * Math.tan(L.CAMERA_FOV * Math.PI / 360),
       'LIGHTS-ON': L.LIGHTS_ON, 'EYE-X': L.EYE_X, 'EYE-Y': L.EYE_Y, 'EYE-Z': L.EYE_Z,
       'HORIZON-Y': L.HORIZON_Y, 'SKY-TURN': L.SKY_TURN,
       'CENTRE-X': bounds?.centre[0] ?? 0, 'CENTRE-Z': bounds?.centre[2] ?? 0,
@@ -178,14 +184,14 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
 }
 
 /** The engine on a canvas: createCore, and cobgl's stage to draw it. */
-export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true, indexed = true, antialias = false } = {}) {
+export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true, indexed = true, blend = false, antialias = false } = {}) {
   sources ??= await loadSources();
   // `direct` draws straight on the canvas, with no picture in between to copy at the end. Then stage.read()
   // has to come in the same task as the frame, before the browser shows it. `antialias` smooths the edges of
   // what is drawn straight on the canvas (multisampling), at a cost.
   const stage = createStage(canvas, { books: sources.books, size, direct, antialias, ...(pixelRatio ? { pixelRatio } : {}) });
   const aspect = () => { const [w, h] = stage.size; return w > 0 && h > 0 ? w / h : canvas.clientWidth / Math.max(1, canvas.clientHeight); };
-  const core = createCore(sources, { ground, sky, aspect, indexed });
+  const core = createCore(sources, { ground, sky, aspect, indexed, blend });
   const start = performance.now();
   return {
     ...core, stage, gl: stage.gl, sources,

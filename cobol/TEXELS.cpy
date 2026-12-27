@@ -32,3 +32,17 @@
        01 X1                       PIC S9(9) COMP-5.
        01 Y0                       PIC S9(9) COMP-5.
        01 Y1                       PIC S9(9) COMP-5.
+      * And of MIPS: which copy, and the one it blends with.
+       01 TEXEL-SPAN               COMP-1.
+       01 LOD                      COMP-1.
+       01 LOD-MIX                  COMP-1.
+       01 LEVEL-NO                 PIC S9(9) COMP-5.
+       01 LEVEL-W                  PIC S9(9) COMP-5.
+       01 LEVEL-H                  PIC S9(9) COMP-5.
+       01 LEVEL-X                  PIC S9(9) COMP-5.
+       01 LEVEL-Y                  PIC S9(9) COMP-5.
+       01 TEXEL-LOW.
+          05 LOW-R                  COMP-1.
+          05 LOW-G                  COMP-1.
+          05 LOW-B                  COMP-1.
+          05 LOW-A                  COMP-1.
