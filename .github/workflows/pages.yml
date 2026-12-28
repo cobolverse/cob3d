@@ -1,8 +1,9 @@
 name: Pages
 
 # Builds the demo, checks it in Chrome on a software GPU, races it against
-# three.js, runs the bench, and keeps the screenshots and the race. Main also deploys it,
-# once the repository is public and Pages is set to GitHub Actions.
+# three.js, runs the bench, and keeps the screenshots and the race. Checks it again in Chrome
+# on Windows, through ANGLE's Direct3D 11 backend, the one most Windows GPUs use. Main also
+# deploys it, once the repository is public and Pages is set to GitHub Actions.
 on:
   push:
     branches: [main]
@@ -56,9 +57,39 @@ jobs:
         with:
           path: _site
 
+  direct3d:
+    # Chrome on Windows draws WebGL through ANGLE's Direct3D 11 backend, which turns down GLSL that
+    # SwiftShader takes. WARP is Direct3D 11 in software, so the runner needs no GPU.
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build the site
+        shell: bash
+        run: sh site/build.sh _site
+      - name: Check it in Chrome on Direct3D 11
+        shell: bash
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1
+          node site/check.mjs _site
+        env:
+          ANGLE: d3d11-warp
+          MUST_BE: Direct3D11
+          FRAMES: "20"
+          SHOTS: shots-d3d11
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-d3d11
+          path: shots-d3d11
+          if-no-files-found: ignore
+
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
-    needs: build
+    needs: [build, direct3d]
     runs-on: ubuntu-latest
     permissions:
       pages: write

@@ -24,7 +24,7 @@ const server = createServer(async (req, res) => {
   try { body = await readFile(join(dir, normalize(path))); } catch { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream' }).end(body);
 }).listen(0);
-const browser = await chromium.launch({ ...options, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ ...options, ...(env.CHROME ? { executablePath: env.CHROME } : {}), args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 const problems = [];
 page.on('pageerror', e => problems.push(`script error: ${e.message}`));

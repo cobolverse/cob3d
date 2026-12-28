@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23ffb35c%22/%3E%3C/svg%3E">
+<title>cob3d's effects: glow, glows, a cast and shadows, in COBOL</title>
+<meta name="description" content="The effects every cob3d page shares: bloom and film, thousands of glows in one draw, a cast of instanced shapes and sun shadows, all COBOL on your GPU.">
+<link rel="stylesheet" href="demo/style.css">
+</head>
+<body>
+<main class="stage">
+  <canvas id="view" aria-label="A yard of steel pillars and painted crates at dusk, sparks rising from a fountain, lamps glowing, drawn by COBOL"></canvas>
+  <header class="top">
+    <h1>cob3d's effects</h1>
+    <p class="lead">What every cob3d page can start with: glow and film, thousands of glows in one draw, many of each shape in one draw, and the sun's shadows. All of it COBOL, on your GPU.</p>
+    <p id="said" class="said" role="status">Loading the COBOL…</p>
+  </header>
+  <aside class="desk" id="desk" hidden>
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="how">How</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="cobol">The COBOL</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="dials">Dials</button>
+    </nav>
+    <section data-pane="how" class="pane">
+      <ol class="how">
+        <li><b>The film</b>: everything is drawn to a picture far brighter than white can be. <b>BRIGHT</b> keeps what is brighter, at a quarter of the size, <b>BLUR</b> spreads it across and down, twice, and <b>FINISH</b> adds it back, rolls the light off as film does, and darkens the corners.</li>
+        <li><b>The cast</b>: <b>CRAFT</b> draws every crate in one draw, every pillar in another, each turned and painted by a row of a COBOL table. <b>SOLID</b> is their material.</li>
+        <li><b>Shadows</b>: <b>DEPTH</b> draws the cast again from the sun; <b>SHADOW</b>, a paragraph any material can <code>COPY</code>, reads it back.</li>
+        <li><b>Glows</b>: <b>GLOWS</b> faces a square to the eye for each spark, shot, halo and ring, a thousand in one draw, and <b>FLARE</b> lights it by its kind.</li>
+      </ol>
+      <p class="small">Drag to look round. Scroll or pinch to come closer. <a href="effects.html?film=0">Without the film</a> · <a href="effects.html?shadows=0">without shadows</a> · <a href="index.html?film">the lantern, filmed</a></p>
+    </section>
+    <section data-pane="cobol" class="pane" hidden>
+      <div class="files" id="files"></div>
+      <pre id="code" tabindex="0"></pre>
+    </section>
+    <section data-pane="dials" class="pane" hidden>
+      <p class="small">These are <code>VALUE</code> clauses. Turning one changes the number on the GPU without compiling anything.</p>
+      <div id="dials"></div>
+    </section>
+  </aside>
+  <footer class="bottom">
+    <div class="meter" id="meter" aria-live="off"></div>
+    <div class="links">
+      <a href="index.html">The lantern</a>
+      <a href="bench/">Where the time goes</a>
+      <a href="https://github.com/cobolverse/cob3d">Source</a>
+      <button id="toggle" type="button" aria-expanded="false" aria-controls="desk">How it works</button>
+    </div>
+  </footer>
+</main>
+<script type="module" src="demo/effects-app.js"></script>
+</body>
+</html>

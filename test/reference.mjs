@@ -7,7 +7,7 @@ import { compile } from '../vendor/cobgl/src/cobgl.js';
 const under = s => s.replace(/-/g, '_');
 
 /** Compile one program for the CPU. `put(values)` fills its LINKAGE by COBOL name; tables are interleaved as the GPU has them. */
-function cpu(source, books, file) {
+export function cpu(source, books, file) {
   const made = compile(source, { target: 'js', books, file }), { L, RUN } = new Function(made.code)();
   const tables = new Map(made.linkage.filter(r => r.fields.some(f => f.dims?.length)).map(r => [r.name, r.fields]));
   const seen = new WeakMap();
@@ -26,55 +26,92 @@ function cpu(source, books, file) {
   return { L, RUN, put, made };
 }
 
-/** Draw the core's passes at w by h. Returns RGBA floats, bottom row first, as a GPU reads them. */
-export function draw(core, sources, { width = 160, height = 90, seconds = 1 } = {}) {
-  const values = { ...core.values(seconds), ...core.tables, 'SCREEN-W': width, 'SCREEN-H': height };
-  const color = new Float32Array(width * height * 4), depth = new Float32Array(width * height).fill(Infinity);
-  for (let i = 3; i < color.length; i += 4) color[i] = 1;
-  for (const pass of core.list()) {
-    const books = { ...sources.books, ...pass.books };
-    const pixel = cpu(pass.pixel, books, pass.file);
-    pixel.put({ ...values, ...pass.values });
-    if (!pass.vertex) {                                            // a pass over the whole screen
-      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-        pixel.L.PIXEL_X = x + 0.5; pixel.L.PIXEL_Y = y + 0.5; pixel.RUN();
-        const o = (y * width + x) * 4; color[o] = pixel.L.OUT_R; color[o + 1] = pixel.L.OUT_G; color[o + 2] = pixel.L.OUT_B;
+/** Draw the core's passes (and `extra`, the page's own) at w by h, with `more` values. Each pass draws to its
+ *  picture (`to`, at `scale` of the screen), as the stage does, and a program that reads a picture by name reads
+ *  what was drawn there. Returns the screen as RGBA floats, bottom row first, as a GPU reads them; `pictures`
+ *  has the rest. */
+export function draw(core, sources, { width = 160, height = 90, seconds = 1, extra = [], more = {}, pictures = new Map() } = {}) {
+  const values = { ...core.values(seconds), ...core.tables, ...more };
+  const picture = (name, scale = 1) => {
+    if (!pictures.has(name)) {
+      const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+      const color = new Float32Array(w * h * 4);
+      for (let i = 3; i < color.length; i += 4) color[i] = 1;
+      pictures.set(name, { w, h, color, depth: new Float32Array(w * h).fill(Infinity), version: 0 });
+    }
+    return pictures.get(name);
+  };
+  // A picture, laid out as a program's table of it is: rows and columns as it declares them.
+  const packed = new Map();
+  function pictureTables(prog) {
+    const out = {};
+    for (const r of prog.made.linkage) {
+      const pic = pictures.get(r.name), dims = r.fields[0]?.dims;
+      if (!pic || dims?.length !== 2) continue;
+      const key = `${r.name} ${dims} ${r.fields.length} ${pic.version}`;
+      if (!packed.has(key)) {
+        const [rows, cols] = dims, k = r.fields.length, a = new Float32Array(rows * cols * k);
+        for (let y = 0; y < Math.min(rows, pic.h); y++) for (let x = 0; x < Math.min(cols, pic.w); x++) for (let j = 0; j < k; j++) a[(y * cols + x) * k + j] = pic.color[(y * pic.w + x) * 4 + j];
+        packed.set(key, a);
       }
+      out[r.name] = packed.get(key);
+    }
+    return out;
+  }
+  for (const pass of core.list(extra)) {
+    const target = picture((pass.to ?? 'SCREEN').toUpperCase(), pass.scale ?? 1), { w, h, color, depth } = target;
+    const books = { ...sources.books, ...core.books, ...pass.books };
+    const own = { ...values, ...pass.values, 'SCREEN-W': w, 'SCREEN-H': h };
+    const pixel = cpu(pass.pixel, books, pass.file);
+    pixel.put({ ...own, ...pictureTables(pixel) });
+    const put = (i, out) => {
+      if (pass.blend === 'add') { color[i * 4] += out[0]; color[i * 4 + 1] += out[1]; color[i * 4 + 2] += out[2]; }
+      else { color[i * 4] = out[0]; color[i * 4 + 1] = out[1]; color[i * 4 + 2] = out[2]; }
+    };
+    const shade = () => [pixel.L.OUT_R, pixel.L.OUT_G, pixel.L.OUT_B];
+    if (!pass.vertex) {                                            // a pass over the whole picture
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { pixel.L.PIXEL_X = x + 0.5; pixel.L.PIXEL_Y = y + 0.5; pixel.RUN(); put(y * w + x, shade()); }
+      target.version++;
       continue;
     }
     const vertex = cpu(pass.vertex, books, pass.vertexFile);
-    vertex.put({ ...values, ...pass.values });
+    vertex.put({ ...own, ...pictureTables(vertex) });
     const outs = vertex.made.linkage.filter(r => r.name !== 'VERTEX' && r.fields.every(f => !f.dims?.length) && pixel.made.linkage.some(p => p.name === r.name)).flatMap(r => r.fields.map(f => under(f.name)));
     const clip = ['CLIP_X', 'CLIP_Y', 'CLIP_Z', 'CLIP_W'];
     // With a list of corners, as the GPU draws it, VERTEX-NO is each number in the list.
     const corner = k => { vertex.L.VERTEX_NO = pass.indices ? pass.indices[(pass.first ?? 0) + k] : k; vertex.RUN(); return { c: clip.map(k => vertex.L[k]), v: outs.map(k => vertex.L[k]) }; };
-    for (let t = 0; t < pass.count; t += 3) {
-      let poly = [corner(t), corner(t + 1), corner(t + 2)];
-      poly = nearClip(poly);
-      if (poly.length < 3) continue;
-      const scr = poly.map(p => ({ x: (p.c[0] / p.c[3] * 0.5 + 0.5) * width, y: (p.c[1] / p.c[3] * 0.5 + 0.5) * height, z: p.c[2] / p.c[3], iw: 1 / p.c[3], v: p.v }));
-      for (let k = 1; k + 1 < scr.length; k++) raster(scr[0], scr[k], scr[k + 1]);
+    for (let n = 0; n < (pass.instances ?? 1); n++) {
+      vertex.L.INSTANCE_NO = n;
+      for (let t = 0; t + 2 < pass.count; t += 3) {
+        let poly = [corner(t), corner(t + 1), corner(t + 2)];
+        poly = nearClip(poly);
+        if (poly.length < 3) continue;
+        const scr = poly.map(p => ({ x: (p.c[0] / p.c[3] * 0.5 + 0.5) * w, y: (p.c[1] / p.c[3] * 0.5 + 0.5) * h, z: p.c[2] / p.c[3], iw: 1 / p.c[3], v: p.v }));
+        for (let k = 1; k + 1 < scr.length; k++) raster(scr[0], scr[k], scr[k + 1]);
+      }
     }
+    target.version++;
     function raster(a, b, c) {
       const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-      if (area === 0 || (pass.cull === 'back' && area < 0) || (pass.cull === 'front' && area > 0)) return;
-      const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x))), x1 = Math.min(width - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
-      const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y))), y1 = Math.min(height - 1, Math.ceil(Math.max(a.y, b.y, c.y)));
+      if (!(Math.abs(area) > 1e-9) || (pass.cull === 'back' && area < 0) || (pass.cull === 'front' && area > 0)) return;
+      const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x))), x1 = Math.min(w - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
+      const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y))), y1 = Math.min(h - 1, Math.ceil(Math.max(a.y, b.y, c.y)));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         const px = x + 0.5, py = y + 0.5;
         const wa = ((b.x - px) * (c.y - py) - (c.x - px) * (b.y - py)) / area, wb = ((c.x - px) * (a.y - py) - (a.x - px) * (c.y - py)) / area, wc = 1 - wa - wb;
         if (wa < 0 || wb < 0 || wc < 0) continue;
-        const z = wa * a.z + wb * b.z + wc * c.z, i = y * width + x;
+        const z = wa * a.z + wb * b.z + wc * c.z, i = y * w + x;
+        if (z < -1 || z > 1) continue;
         if (pass.depth && z > depth[i]) continue;
         const iw = wa * a.iw + wb * b.iw + wc * c.iw;
         outs.forEach((k, j) => { pixel.L[k] = (wa * a.v[j] * a.iw + wb * b.v[j] * b.iw + wc * c.v[j] * c.iw) / iw; });
         pixel.L.PIXEL_X = px; pixel.L.PIXEL_Y = py; pixel.RUN();
         if (pass.depth && pass.depth !== 'test') depth[i] = z;
-        color[i * 4] = pixel.L.OUT_R; color[i * 4 + 1] = pixel.L.OUT_G; color[i * 4 + 2] = pixel.L.OUT_B;
+        put(i, shade());
       }
     }
   }
-  return color;
+  return picture('SCREEN').color;
 }
 
 // Cut a polygon where it crosses the near plane, z = -w.

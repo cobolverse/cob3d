@@ -3,7 +3,7 @@
 set -eu
 out=${1:-_site}
 rm -rf "$out"; mkdir -p "$out"
-cp index.html three.html compare.html "$out"/
+cp index.html three.html compare.html effects.html "$out"/
 cp -r demo src cobol models bench "$out"/
 rm -f "$out/bench/ci.mjs"
 mkdir -p "$out/test"; cp test/reference.mjs "$out/test/"
