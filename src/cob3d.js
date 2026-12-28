@@ -10,17 +10,57 @@ import { compile } from '../vendor/cobgl/src/cobgl.js';
 import { createStage } from '../vendor/cobgl/src/stage.js';
 import { mipChain, texelRates } from './mips.js';
 import { WIDE, meshBook, rangeBook, mapsBook, materialBook, mapName, MAPS } from './books.js';
+import { FX_PROGRAMS, FX_BOOKS, PICTURE, FEELING, filmPasses, filmedBook } from './fx.js';
 export { loadGLTF, parseGLTF, decodeTextures } from './gltf.js';
+export * from './fx.js';
 
 export const PROGRAMS = ['SCENE', 'MESH', 'LIT', 'SKY', 'GROUND', 'COBBLES'];
 export const BOOKS = ['SCENE', 'GPU', 'LIGHTS', 'SURFACE', 'SHADING', 'LIGHTING', 'SAMPLE', 'MIPS', 'TEXELS', 'AMBIENT'];
 const MAX_NODES = 64, MAX_LIGHTS = 4;
 
-/** The COBOL, as text: { programs: { NAME: source }, books: { NAME: source } }. */
-export async function loadSources(base = new URL('../cobol/', import.meta.url)) {
+/** The COBOL, as text: { programs: { NAME: source }, books: { NAME: source } }: the engine's, and the effects' (fx.js). */
+export async function loadSources(base = new URL('../cobol/', import.meta.url), { fx = true } = {}) {
   const get = async f => { const r = await fetch(new URL(f, base)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.text(); };
-  const [p, b] = await Promise.all([Promise.all(PROGRAMS.map(n => get(n + '.cob'))), Promise.all(BOOKS.map(n => get(n + '.cpy')))]);
-  return { programs: Object.fromEntries(PROGRAMS.map((n, i) => [n, p[i]])), books: Object.fromEntries(BOOKS.map((n, i) => [n, b[i]])) };
+  const programs = [...PROGRAMS, ...(fx ? FX_PROGRAMS : [])], books = [...BOOKS, ...(fx ? FX_BOOKS : [])];
+  const [p, b] = await Promise.all([Promise.all(programs.map(n => get(n + '.cob'))), Promise.all(books.map(n => get(n + '.cpy')))]);
+  return { programs: Object.fromEntries(programs.map((n, i) => [n, p[i]])), books: Object.fromEntries(books.map((n, i) => [n, b[i]])) };
+}
+
+/** With the film after it, a material leaves the film to FINISH: LIGHTING, with its last step, DEVELOP-THE-FILM, left out. */
+export function linearLighting(lighting) {
+  const out = lighting.replace(/^ {11}PERFORM DEVELOP-THE-FILM\.$/m, '           CONTINUE.');
+  if (out === lighting) throw new Error('LIGHTING has no PERFORM DEVELOP-THE-FILM to leave out.');
+  return out;
+}
+
+/** SKY paints in the screen's colours. With the film after it, it hands FINISH what would develop to them. */
+export function linearSky(sky) {
+  const out = sky.replace(/^( {7}LINKAGE SECTION\.)$/m, '       01 UNDO-A                   COMP-1.\n       01 UNDO-B                   COMP-1.\n$1')
+    .replace(/( {11}END-IF\n)( {11}GOBACK\.)/, '$1           PERFORM UNDO-THE-FILM\n$2');
+  if ((out.match(/UNDO/g) ?? []).length < 3) throw new Error('SKY is not as cob3d knows it, so it cannot be put before the film.');
+  return out + [
+    '',
+    '      * Before the film: what FINISH will roll off and encode as the',
+    '      * colour the sky was painted.',
+    '       UNDO-THE-FILM.',
+    '           MOVE OUT-R TO UNDO-A',
+    '           PERFORM UNDO-ONE',
+    '           MOVE UNDO-A TO OUT-R',
+    '           MOVE OUT-G TO UNDO-A',
+    '           PERFORM UNDO-ONE',
+    '           MOVE UNDO-A TO OUT-G',
+    '           MOVE OUT-B TO UNDO-A',
+    '           PERFORM UNDO-ONE',
+    '           MOVE UNDO-A TO OUT-B.',
+    '',
+    '       UNDO-ONE.',
+    '           COMPUTE UNDO-A = FUNCTION MAX(0, FUNCTION MIN(UNDO-A,',
+    '                            0.995)) ** 2.2',
+    '           COMPUTE UNDO-B = 0.03 - 0.59 * UNDO-A',
+    '           COMPUTE UNDO-A = (FUNCTION SQRT(UNDO-B * UNDO-B + 0.56',
+    '                  * UNDO-A * (2.51 - 2.43 * UNDO-A)) - UNDO-B)',
+    '                  / (2 * (2.51 - 2.43 * UNDO-A)).',
+    ''].join('\n');
 }
 
 /** The SCENE program, compiled for the CPU: `{ L, RUN }`, with L its LINKAGE SECTION. */
@@ -38,8 +78,11 @@ function weave(out, fields) {
 
 /** Everything but the GPU: SCENE on the CPU, and what each frame hands the GPU. A browser
  *  wraps it in createEngine; test/reference.mjs draws the same frames with no GPU at all. */
-export function createCore(sources, { ground = true, sky = true, aspect = () => 1, indexed = true, blend = false } = {}) {
+export function createCore(sources, { ground = true, sky = true, aspect = () => 1, indexed = true, blend = false, film = false } = {}) {
   const { L, RUN } = sceneProgram(sources);
+  // The film: everything is drawn to PLATE, then BRIGHT, BLUR and FINISH develop it onto the screen.
+  const filmed = film ? { size: PICTURE, ...(film === true ? {} : film) } : null;
+  const books = { FILMED: filmedBook(!!filmed) }, linear = filmed ? { LIGHTING: linearLighting(sources.books.LIGHTING) } : {};
   let names = [], passes = [], model = null, last = null, bounds = null, tables = {};
   const out = { WORLD: new Float32Array(MAX_NODES * 16), 'NORMALS-TO': new Float32Array(MAX_NODES * 9), VIEW: new Float32Array(16),
     'LIGHT-PLACES': new Float32Array(MAX_LIGHTS * 4), 'LIGHT-COLORS': new Float32Array(MAX_LIGHTS * 4) };
@@ -145,17 +188,33 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
       values: Object.fromEntries(MAPS.map(map => [mapName(map), mat.maps[map].data])),
       depth: true, cull: mat.doubleSided ? 'none' : 'back',
     }));
+    if (filmed) for (const p of passes) Object.assign(p.books, linear);
     if (lights) setLights(lights);
     bounds = measure(nodes);
     return bounds;
   }
 
-  /** Every pass, in order: the sky, the ground, then the model. */
-  const list = (extra = []) => [
-    ...(sky ? [{ name: 'SKY', pixel: sources.programs.SKY, file: 'SKY.cob' }] : []),
-    ...(ground ? [{ name: 'GROUND', vertex: sources.programs.GROUND, pixel: sources.programs.COBBLES, vertexFile: 'GROUND.cob', file: 'COBBLES.cob', count: 6, depth: true, cull: 'back' }] : []),
-    ...passes, ...extra,
-  ];
+  /** Every pass, in order: the sky, the ground, the model, then the page's own. With the film, they are all
+   *  drawn to PLATE, and the film comes last, unless a pass of the page's own says `after: true`. */
+  const list = (extra = []) => {
+    const all = [
+      ...(sky ? [{ name: 'SKY', pixel: filmed ? linearSky(sources.programs.SKY) : sources.programs.SKY, file: 'SKY.cob' }] : []),
+      ...(ground ? [{ name: 'GROUND', vertex: sources.programs.GROUND, pixel: sources.programs.COBBLES, vertexFile: 'GROUND.cob', file: 'COBBLES.cob', count: 6, depth: true, cull: 'back', ...(filmed ? { books: linear } : {}) }] : []),
+      ...passes, ...extra.filter(p => !p.after),
+    ];
+    if (!filmed) return [...all, ...extra.filter(p => p.after)];
+    const plate = p => (!p.to || p.to.toUpperCase() === 'SCREEN') ? { ...p, to: 'PLATE' } : p;
+    return [...all.map(plate), ...filmPasses(sources, filmed), ...extra.filter(p => p.after)];
+  };
+
+  /** Which way the camera looks, as LOOK has it: the glows face it, and the sky can build on it. */
+  function look() {
+    let ax = L.LOOK_X - L.EYE_X, ay = L.LOOK_Y - L.EYE_Y, az = L.LOOK_Z - L.EYE_Z;
+    const al = Math.hypot(ax, ay, az) || 1; ax /= al; ay /= al; az /= al;
+    const sl = Math.hypot(az, ax) || 1, sx = -az / sl, sz = ax / sl;
+    return { 'SIDE-X': sx, 'SIDE-Y': 0, 'SIDE-Z': sz, 'OVER-X': -sz * ay, 'OVER-Y': sz * ax - sx * az, 'OVER-Z': sx * ay,
+      'AHEAD-X': ax, 'AHEAD-Y': ay, 'AHEAD-Z': az, 'VIEW-ASPECT': aspect() || 1, 'VIEW-ROLL': 0 };
+  }
 
   /** Run SCENE for `seconds` on the clock, and give what the GPU reads this frame, by COBOL name. */
   function values(seconds) {
@@ -173,25 +232,26 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
       'LIGHTS-ON': L.LIGHTS_ON, 'EYE-X': L.EYE_X, 'EYE-Y': L.EYE_Y, 'EYE-Z': L.EYE_Z,
       'HORIZON-Y': L.HORIZON_Y, 'SKY-TURN': L.SKY_TURN,
       'CENTRE-X': bounds?.centre[0] ?? 0, 'CENTRE-Z': bounds?.centre[2] ?? 0,
+      ...look(), ...(filmed ? FEELING : {}),
     };
   }
 
   return {
-    L, RUN, show, list, values, camera, node, setNodes, setLights,
+    L, RUN, show, list, values, camera, node, setNodes, setLights, books, film: filmed,
     get tables() { return tables; }, get bounds() { return bounds; }, get model() { return model; },
     get counts() { return { triangles: model?.triangleCount ?? 0, vertices: model?.vertexCount ?? 0, materials: model?.materials.length ?? 0 }; },
   };
 }
 
 /** The engine on a canvas: createCore, and cobgl's stage to draw it. */
-export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true, indexed = true, blend = false, antialias = false } = {}) {
+export async function createEngine(canvas, { sources, size = null, pixelRatio, ground = true, sky = true, direct = true, indexed = true, blend = false, antialias = false, film = false } = {}) {
   sources ??= await loadSources();
   // `direct` draws straight on the canvas, with no picture in between to copy at the end. Then stage.read()
   // has to come in the same task as the frame, before the browser shows it. `antialias` smooths the edges of
   // what is drawn straight on the canvas (multisampling), at a cost.
-  const stage = createStage(canvas, { books: sources.books, size, direct, antialias, ...(pixelRatio ? { pixelRatio } : {}) });
+  const stage = createStage(canvas, { books: { ...sources.books, FILMED: filmedBook(!!film) }, size, direct, antialias, ...(pixelRatio ? { pixelRatio } : {}) });
   const aspect = () => { const [w, h] = stage.size; return w > 0 && h > 0 ? w / h : canvas.clientWidth / Math.max(1, canvas.clientHeight); };
-  const core = createCore(sources, { ground, sky, aspect, indexed, blend });
+  const core = createCore(sources, { ground, sky, aspect, indexed, blend, film });
   const start = performance.now();
   return {
     ...core, stage, gl: stage.gl, sources,
@@ -203,8 +263,8 @@ export async function createEngine(canvas, { sources, size = null, pixelRatio, g
       if (!r.ok) throw Object.assign(new Error(`${r.error.file}:${r.error.line}: ${r.error.message}`), r.error);
       return r;
     },
-    /** Draw a frame at `seconds` on the clock. */
-    frame(seconds = (performance.now() - start) / 1000) { stage.frame(core.values(seconds)); },
+    /** Draw a frame at `seconds` on the clock. `more` is the page's own values for the frame, such as a cast's or glows'. */
+    frame(seconds = (performance.now() - start) / 1000, more = null) { stage.frame(more ? { ...core.values(seconds), ...more } : core.values(seconds)); },
   };
 }
 

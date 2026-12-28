@@ -61,6 +61,63 @@ It reads glTF 2.0 (`.glb`, or `.gltf` with its textures in the file), triangles 
 coordinates, and the metal-roughness material with its base colour, metal-roughness, normal and emissive textures. It
 doesn't yet do skins, morph targets, animations from the file, a separate occlusion texture, transparency or shadows.
 
+## Effects
+
+What Star Cob 3D, Column 72 and Ferrite each wrote for themselves is here now, so the next page starts where they
+ended. [See them all in one yard](https://cobolverse.github.io/cob3d/effects.html), and
+[the lantern with the film over it](https://cobolverse.github.io/cob3d/index.html?film).
+
+![Steel pillars and painted crates on a stone slab at dusk, with the sun's shadows, sparks from a fountain, halos round four lamps and shots circling, under a glow](docs/effects.jpg)
+
+| | COBOL | JavaScript |
+|---|---|---|
+| The film: glow round what is brighter than white, the light rolled off as film does, a lens's fringes, darker corners, grain, and HURT, FLASH and FADE | [`BRIGHT`](cobol/BRIGHT.cob), [`BLUR`](cobol/BLUR.cob), [`FINISH`](cobol/FINISH.cob), whose paragraphs are [`FILM`](cobol/FILM.cpy) | `createEngine(canvas, { film: true })` |
+| Glows: sparks, shots, engine fire, rings, halos, lamps, dust and steam, thousands in one draw, each facing the eye, stretched along its way or lying flat | [`GLOWS`](cobol/GLOWS.cob), [`FLARE`](cobol/FLARE.cob), whose twelve kinds are [`FLARES`](cobol/FLARES.cpy) | `createGlows({ room })`, `GLOW` |
+| Particles that fly, fall, slow and fade, drawn as glows | | `createParticles({ room, gravity })` |
+| The cast: many of each shape in one draw, each a row of a table, turned by a quaternion, sized, tinted, flashed and glowing | [`CRAFT`](cobol/CRAFT.cob), and [`SOLID`](cobol/SOLID.cob), a material for it | `createCast(shapes, blocks)`, `turns` |
+| The sun's shadows: the cast drawn again from the sun, and a paragraph any material can `COPY` to be held to it | [`DEPTH`](cobol/DEPTH.cob), [`SHADOW`](cobol/SHADOW.cpy) | `createShadows({ scale, deep })` |
+
+```js
+import { createEngine, createCast, createGlows, createParticles, createShadows, turns, GLOW } from './cob3d/src/cob3d.js';
+
+const engine = await createEngine(canvas, { film: true, ground: false });
+const cast = createCast({ 1: crate }, [{ name: 'CRATES', shape: 1, cap: 64, caster: true }]);
+const glows = createGlows({ room: 2048 }), sparks = createParticles({ room: 512 }), sun = createShadows();
+engine.stage.hold(cast.held());
+engine.build([...cast.passes(engine.sources, { shadows: sun }), glows.pass(engine.sources)]);
+requestAnimationFrame(function tick(ms) {
+  const t = ms / 1000;
+  cast.clear(); glows.clear();
+  cast.put('CRATES', [0, 0.5, 0], { turn: turns.about([0, 1, 0], t), tint: [0.8, 0.2, 0.1] });
+  sparks.emit({ at: [0, 1, 0], v: [Math.random() - 0.5, 6, Math.random() - 0.5], life: 1 });
+  sparks.step(1 / 60); sparks.draw(glows);
+  glows.add(GLOW.RING, [0, 1, 0], 3, [1, 0.6, 0.3], 2, { life: t % 1 });
+  if (cast.grow()) engine.build([...cast.passes(engine.sources, { shadows: sun }), glows.pass(engine.sources)]);
+  engine.frame(t, { ...cast.values(), ...glows.values(), ...sun.values({ toward: [-0.4, 0.8, 0.3], reach: 20 }) });
+  requestAnimationFrame(tick);
+});
+```
+
+| | |
+|---|---|
+| `film` | `true`, or `{ size }`: everything is drawn to `PLATE`, far brighter than white if it likes, and the film develops it onto the screen. LIT and COBBLES leave the film to it; SKY's colours are handed to it as what will develop to them. A pass with `after: true` comes after the film. The page sets `HURT`, `FLASH` and `FADE` in `frame`'s values |
+| `createGlows({ room })` | `add(kind, at, size, ink, power, { way, long, life, own, flat })`, a row each, until `room`; `clear()`; `values()`; `pass(sources, { pixel })`, with `pixel` a FLARE of the page's own |
+| `createParticles({ room, gravity, drag })` | `emit({ at, v, life, size, grow, ink, power, kind, weight, drag })`; `step(dt)`; `draw(glows)`. When it is full, a new one takes the oldest's place |
+| `createCast(shapes, blocks)` | `shapes` is `{ [number]: [[a, b, c, paint, shade], ...] }`, numbers from 1; `blocks` is `[{ name, shape, cap, caster }]`, shape 0 for a block of any shape. `put(block, at, { turn, size, tint, flash, glow, age, own, shape })`; `clear()`; `values()`; `held()`; `passes(sources, { pixel, shadows })`. When a frame put more in a block than it had room for, `grow()` lays them out again and says so: build again |
+| `createShadows({ scale, deep })` | `values({ centre, toward, reach, aspect })`: the sun's box round `centre`, looking down the light from `toward`. The first light is the sun that casts them |
+| `turns` | quaternions: `about(axis, radians)`, `of(yaw, pitch, roll)`, `then(a, b)`, `apply(q, way)` |
+
+A page that wants more writes its own pixel program and `COPY`s the paragraphs: a FINISH of its own `COPY`s `FILMWS`
+and `FILM`, and does more between `TAKE-THE-PLATE` and `DEVELOP`, as Star Cob's slowed time and slipping lines would;
+a FLARE of its own `COPY`s `FLARES` and adds kinds to the `EVALUATE`; any material `COPY`s `SHADOW` and `SHADOWWS`, as
+SOLID does. A material of the cast's reads `HANDED` as well as `SURFACE`. Tables and pictures whose size the page
+decides are written into copybooks as the page starts: `GLOWTABLE`, `CAST`, `SHAPES`, `PLATES`, `SUNPIC`, `FILMED`.
+
+The reference renderer draws all of it: pictures at their scale, instanced draws, light added, depth tested and not
+written. [`test/fx.test.mjs`](test/fx.test.mjs) holds each program to plain JavaScript (BLUR's bell, BRIGHT's knee,
+ACES, a glow's corners, a turned corner, the sun's box and who is in its way), and CI draws the yard on the GPU and on
+the CPU and holds one to the other, in Chrome on SwiftShader and on Windows through Direct3D 11.
+
 ## How do we know it's right?
 
 The same COBOL is compiled twice: for the GPU, and by cobgl's JavaScript target for the CPU.

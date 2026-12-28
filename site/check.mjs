@@ -3,7 +3,9 @@
 // graphics card, and fails on any script error, failed request or failed step.
 // It also draws one frame on the GPU and the same frame with the reference
 // renderer (the same COBOL, compiled to JavaScript), and holds one to the other.
-// SHOTS=dir keeps screenshots, and race.json, the race against three.js.
+// SHOTS=dir keeps screenshots, and race.json, the race against three.js. ANGLE=d3d11-warp draws
+// through ANGLE's Direct3D 11 backend instead (Windows only), MUST_BE=text fails unless the
+// renderer's name has it, and CHROME=path uses that Chrome.
 import { createServer } from 'node:http';
 import { readFile, writeFile, mkdir, appendFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -23,7 +25,9 @@ const server = createServer(async (req, res) => {
   res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream' }).end(body);
 }).listen(0);
 const url = `http://localhost:${server.address().port}/`;
-const browser = await chromium.launch({ ...options, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const angle = process.env.ANGLE || 'swiftshader', slow = angle !== 'swiftshader', soft = angle === 'swiftshader' ? 'software GPU' : `ANGLE ${angle}`;
+const browser = await chromium.launch({ ...options, ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}),
+  args: ['--use-gl=angle', `--use-angle=${angle}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const notes = [];
 let failed = 0;
 
@@ -54,8 +58,13 @@ async function visit(name, viewport, path, steps) {
   await page.close();
 }
 
-const loaded = page => page.waitForFunction(() => window.cob3d || window.cob3dError || document.querySelector('#said.bad'), null, { timeout: 180_000 })
-  .then(async () => { const bad = await page.evaluate(() => window.cob3dError ?? null); if (bad) throw new Error(bad); });
+const loaded = page => page.waitForFunction(() => window.cob3d || window.cob3dError || document.querySelector('#said.bad'), null, { timeout: slow ? 600_000 : 180_000 })
+  .then(async () => {
+    const bad = await page.evaluate(() => window.cob3dError ?? null); if (bad) throw new Error(bad);
+    if (!process.env.MUST_BE) return;
+    const renderer = await page.evaluate(() => { const gl = window.cob3d.gl, d = gl.getExtension('WEBGL_debug_renderer_info'); return d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); });
+    if (!new RegExp(process.env.MUST_BE, 'i').test(renderer)) throw new Error(`Chrome drew with ${renderer}, not ${process.env.MUST_BE}`);
+  });
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]]) {
   await visit(`cob3d on a ${name}`, viewport, 'index.html', async page => {
@@ -107,6 +116,68 @@ await visit('the GPU draws what the reference renderer draws', { width: 800, hei
   assert.ok(got.mean < 0.01 && got.p95 < 0.04, JSON.stringify(got));
 });
 
+for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]]) {
+  await visit(`the effects on a ${name}`, viewport, 'effects.html', async page => {
+    await loaded(page);
+    await page.waitForTimeout(slow ? 8000 : 2500);
+    await show(page, `effects-${name}`);
+    const look = await page.evaluate(() => {
+      const more = window.yard.frame(2); window.cob3d.frame(2, more);
+      const px = window.cob3d.stage.read(), n = px.length / 4;
+      let sum = 0, hot = 0, warm = 0;
+      for (let i = 0; i < n; i++) { const [r, g, b] = [px[i * 4], px[i * 4 + 1], px[i * 4 + 2]]; sum += r + g + b; if (r > 0.97 && g > 0.9) hot++; if (r > 0.6 && g > 0.3 && b < r * 0.7) warm++; }
+      return { mean: sum / n / 3, hot, warm, n, said: document.getElementById('said').textContent, meter: document.getElementById('meter').textContent };
+    });
+    notes.push(`effects on a ${name}: ${look.said} Meter: ${look.meter}`);
+    assert.ok(look.mean > 0.03 && look.mean < 0.7, `the picture's mean brightness is ${look.mean}`);
+    assert.ok(look.hot > 10, `only ${look.hot} pixels of glow white`);
+    assert.ok(look.warm > look.n * 0.002, `only ${look.warm} pixels of warm light`);
+    if (name === 'desktop') {
+      await page.click('#toggle');
+      await page.click('.tab[data-tab="cobol"]');
+      await page.getByRole('button', { name: 'FILM.cpy' }).click();
+      assert.match(await page.textContent('#code'), /ADD-THE-WIDE-GLOW/);
+      await page.click('.tab[data-tab="dials"]');
+      assert.ok(await page.locator('#dials input').count() > 8, 'the dials');
+    }
+  });
+}
+for (const page of ['effects.html?film=0', 'effects.html?shadows=0', 'index.html?film']) {
+  await visit(`${page} draws`, { width: 960, height: 600 }, page, async p => {
+    await loaded(p);
+    await p.waitForTimeout(slow ? 6000 : 2000);
+    await show(p, page.replace(/\W+/g, '-'));
+  });
+}
+
+await visit('the GPU draws the effects as the reference renderer does', { width: 800, height: 600 }, 'effects.html?still', async page => {
+  await loaded(page);
+  const got = await page.evaluate(async () => {
+    const { createEngine, createCore, loadSources } = await import('./src/cob3d.js');
+    const { draw } = await import('./test/reference.mjs');
+    const { createYard } = await import('./demo/effects.js');
+    const sources = await loadSources(new URL('./cobol/', location.href)), w = 128, h = 72, S = 128, at = 1.25;
+    const canvas = document.createElement('canvas'), engine = await createEngine(canvas, { sources, size: [w, h], ground: false, direct: false, film: { size: S } });
+    const yard = createYard(engine, sources, { pictureSize: S, glows: 256, sparks: 120, still: true });
+    const more = yard.frame(at, w / h);
+    engine.stage.hold(yard.held()); engine.build(yard.passes());
+    for (const d of ['GRAIN-AMOUNT']) engine.stage.turn(d, 0);
+    engine.frame(at, more);
+    const gpu = engine.stage.read();
+    const core = createCore(sources, { aspect: () => w / h, ground: false, film: { size: S } });
+    const cyard = createYard(core, sources, { pictureSize: S, glows: 256, sparks: 120, still: true });
+    const cmore = cyard.frame(at, w / h);
+    // The reference renderer has no dials: it draws FINISH with no grain, as the GPU now does.
+    const still = { ...sources, programs: { ...sources.programs, FINISH: sources.programs.FINISH.replace(/(GRAIN-AMOUNT +COMP-1 VALUE )[\d.]*\d/, '$10') } };
+    const cpu = draw(core, still, { width: w, height: h, seconds: at, extra: cyard.passes().map(p => p), more: { ...cmore, ...cyard.held() } });
+    const diffs = []; for (let i = 0; i < w * h; i++) diffs.push(Math.max(...[0, 1, 2].map(c => Math.abs(Math.min(1, gpu[i * 4 + c]) - Math.min(1, cpu[i * 4 + c])))));
+    diffs.sort((a, b) => a - b);
+    return { mean: diffs.reduce((a, b) => a + b, 0) / diffs.length, p95: diffs[Math.floor(diffs.length * 0.95)], worst: diffs.at(-1) };
+  });
+  notes.push(`GPU against the reference renderer, the effects yard (film, shadows, glows, cast), 128 by 72: mean difference ${got.mean.toFixed(4)}, 95% within ${got.p95.toFixed(4)}, worst ${got.worst.toFixed(3)}.`);
+  assert.ok(got.mean < 0.02 && got.p95 < 0.06, JSON.stringify(got));
+});
+
 await visit('three.js draws the same scene', { width: 1280, height: 800 }, 'three.html', async page => {
   await page.waitForFunction(() => /three\.js r\d+/.test(document.getElementById('said').textContent) || document.querySelector('#said.bad'), null, { timeout: 120_000 });
   await page.waitForTimeout(2500);
@@ -124,5 +195,5 @@ await visit('the race', { width: 1280, height: 900 }, `compare.html?auto&frames=
 
 await browser.close(); server.close();
 for (const n of notes) console.log(`# ${n}`);
-if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `### cob3d in Chrome (software GPU)\n\n${notes.map(n => `- ${n}`).join('\n')}\n`);
+if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `### cob3d in Chrome (${soft})\n\n${notes.map(n => `- ${n}`).join('\n')}\n`);
 process.exit(failed ? 1 : 0);
