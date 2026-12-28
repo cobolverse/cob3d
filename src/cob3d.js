@@ -20,7 +20,7 @@ const MAX_NODES = 64, MAX_LIGHTS = 4;
 
 /** The COBOL, as text: { programs: { NAME: source }, books: { NAME: source } }: the engine's, and the effects' (fx.js). */
 export async function loadSources(base = new URL('../cobol/', import.meta.url), { fx = true } = {}) {
-  const get = async f => { const r = await fetch(new URL(f, base)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.text(); };
+  const get = async f => { const r = await fetch(new URL(f, base)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return (await r.text()).replace(/\r\n?/g, '\n'); };
   const programs = [...PROGRAMS, ...(fx ? FX_PROGRAMS : [])], books = [...BOOKS, ...(fx ? FX_BOOKS : [])];
   const [p, b] = await Promise.all([Promise.all(programs.map(n => get(n + '.cob'))), Promise.all(books.map(n => get(n + '.cpy')))]);
   return { programs: Object.fromEntries(programs.map((n, i) => [n, p[i]])), books: Object.fromEntries(books.map((n, i) => [n, b[i]])) };
@@ -28,6 +28,7 @@ export async function loadSources(base = new URL('../cobol/', import.meta.url), 
 
 /** With the film after it, a material leaves the film to FINISH: LIGHTING, with its last step, DEVELOP-THE-FILM, left out. */
 export function linearLighting(lighting) {
+  lighting = lighting.replace(/\r\n?/g, '\n');
   const out = lighting.replace(/^ {11}PERFORM DEVELOP-THE-FILM\.$/m, '           CONTINUE.');
   if (out === lighting) throw new Error('LIGHTING has no PERFORM DEVELOP-THE-FILM to leave out.');
   return out;
@@ -35,6 +36,7 @@ export function linearLighting(lighting) {
 
 /** SKY paints in the screen's colours. With the film after it, it hands FINISH what would develop to them. */
 export function linearSky(sky) {
+  sky = sky.replace(/\r\n?/g, '\n');
   const out = sky.replace(/^( {7}LINKAGE SECTION\.)$/m, '       01 UNDO-A                   COMP-1.\n       01 UNDO-B                   COMP-1.\n$1')
     .replace(/( {11}END-IF\n)( {11}GOBACK\.)/, '$1           PERFORM UNDO-THE-FILM\n$2');
   if ((out.match(/UNDO/g) ?? []).length < 3) throw new Error('SKY is not as cob3d knows it, so it cannot be put before the film.');

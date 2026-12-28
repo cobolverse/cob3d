@@ -249,6 +249,10 @@ test('with the film, every pass draws to PLATE and the film comes last; the lant
   assert.match(linearLighting(sources.books.LIGHTING), /^ {11}CONTINUE\.$/m);
   assert.throws(() => linearLighting('nothing'), /DEVELOP-THE-FILM/);
   assert.throws(() => linearSky('nothing'), /SKY/);
+  // A checkout on Windows ends its lines with CR LF.
+  const crlf = t => t.replace(/\n/g, '\r\n');
+  assert.match(linearLighting(crlf(sources.books.LIGHTING)), /^ {11}CONTINUE\.$/m);
+  assert.equal(linearSky(crlf(sources.programs.SKY)), linearSky(sources.programs.SKY));
   // The sky, put before the film, comes out of FINISH as it was painted.
   const w = 48, h = 27, a = draw(plain, sources, { width: w, height: h, seconds: 1.5 });
   const b = draw(filmed, sources, { width: w, height: h, seconds: 1.5, more: { 'GRAIN-AMOUNT': 0 } });
