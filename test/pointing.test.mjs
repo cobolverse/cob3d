@@ -89,10 +89,10 @@ const now = (o = {}, keys = []) => ({ ...still, key: k => keys.includes(k), axis
 test('the controls circle, fly and walk, and leave the camera be when the press was for a panel', () => {
   const c = core({ lookAt: [0, 0, 0], yaw: 0, pitch: 0, distance: 10 }), L = c.L; L.CAMERA_DRIFT = 4; c.values(0);
   const k = createControls(c, { near: 5, far: 20, speed: 2 });
-  k.step(now({ pressed: true, down: true, dx: 10, dy: 10, fingers: 1 }), 0.1); near([L.WANT_YAW, L.WANT_PITCH, L.CAMERA_DRIFT], [-3, 3, 0]);
+  k.step(now({ pressed: true, down: true, dx: 10, dy: 10, fingers: 1 }), 0.1); near([L.WANT_YAW, L.WANT_PITCH, L.CAMERA_HELD], [-3, 3, 1]);
   k.step(now({ wheel: 1e5 }), 0.1); assert.equal(L.WANT_DISTANCE, 20);
   k.step(now({ wheel: 100 }), 0.1, { over: true }); assert.equal(L.WANT_DISTANCE, 20);
-  k.step(now(), 3); assert.equal(L.CAMERA_DRIFT, 0); k.step(now(), 1.5); assert.equal(L.CAMERA_DRIFT, 4);
+  k.step(now(), 3); assert.equal(L.CAMERA_HELD, 1); k.step(now(), 1.5); assert.equal(L.CAMERA_HELD, 0);
   k.step(now({ pressed: true, down: true, fingers: 1 }), 0.1, { over: true }); k.step(now({ down: true, dx: 50, fingers: 1 }), 0.1); near([L.WANT_YAW], [-3]);
   k.step(now({ pressed: true, dx: 10, fingers: 1 }), 0.1); near([L.WANT_YAW], [-6]);
 
@@ -115,5 +115,15 @@ test('the overlay goes over the scene and the film, and a label lands on the thi
     const px = draw(c, sources, { width: W, height: H, seconds: 0, extra: passes, more: { ...cast.values(), ...cast.held(), ...ink.values(), ...ink.held() } });
     const at = (x, y) => [...px.slice(((H - 1 - Math.floor(y)) * W + Math.floor(x)) * 4).slice(0, 3)];
     near(at(p.x, p.y), [0, 1, 0]); near(at(8, 8), [1, 0, 0]); assert.ok(at(30, 45)[1] < 0.5);
+  }
+});
+
+test('a camera that was held drifts again when it is let be, unless the page has turned its drift off meanwhile', () => {
+  for (const [drift, moved] of [[4, 4], [0, 0]]) {
+    const c = core({ lookAt: [0, 0, 0], yaw: 0, pitch: 0, distance: 10, drift: 4 }), L = c.L, k = createControls(c);
+    c.values(0);
+    k.step(now({ pressed: true, down: true, fingers: 1 }), 0.1); c.values(1); near([L.WANT_YAW], [0]);
+    c.camera({ drift });
+    k.step(now(), 5); c.values(1); const from = L.WANT_YAW; c.values(2); near([L.WANT_YAW - from], [moved]);
   }
 });
