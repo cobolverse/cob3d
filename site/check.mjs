@@ -178,6 +178,46 @@ await visit('the GPU draws the effects as the reference renderer does', { width:
   assert.ok(got.mean < 0.02 && got.p95 < 0.06, JSON.stringify(got));
 });
 
+for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]]) {
+  await visit(`the star system on a ${name}`, viewport, 'system.html', async page => {
+    await loaded(page);
+    await page.waitForFunction(() => window.system.ink.at(1, 1) === null && window.system.system.where.size > 8);
+    const wait = slow ? 60_000 : 20_000, selected = id => page.waitForFunction(id => window.system.selected === id, id, { timeout: wait });
+    // A press and its release can land in one slow frame, or in two: both are a click.
+    const click = async ([x, y]) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); };
+    const region = id => page.evaluate(id => { const { ink } = window.system, [w, h] = window.cob3d.size; for (let y = 4; y < h; y += 6) for (let x = 4; x < w; x += 6) if (ink.at(x, y) === id) return [x + 5, y + 5]; return null; }, id);
+    // The sun, where the camera's own numbers put it.
+    await click(await page.evaluate(() => { const p = window.cob3d.pin([0, 0, 0]); return [p.x, p.y]; }));
+    await selected('SOL');
+    // A planet on the map, which the overlay drew.
+    await click(await region('AT OCCURS')); await selected('OCCURS');
+    // The panel is over the scene: a click there is the panel's, and the camera isn't turned by a drag from it.
+    const panel = await region('PANEL'), yaw = await page.evaluate(() => { window.cob3d.L.CAMERA_DRIFT = 0; return window.cob3d.L.WANT_YAW; });
+    await page.mouse.move(...panel); await page.waitForTimeout(300); await page.mouse.down(); await page.waitForTimeout(300); await page.mouse.move(panel[0] + 60, panel[1] + 5); await page.waitForTimeout(300); await page.mouse.up();
+    assert.equal(await page.evaluate(() => window.cob3d.L.WANT_YAW), yaw, 'a drag on the panel turned the camera');
+    assert.equal(await page.evaluate(() => window.system.selected), 'OCCURS');
+    await page.waitForTimeout(slow ? 8000 : 3000);
+    await show(page, `system-${name}`);
+    const look = await page.evaluate(() => {
+      const s = window.system; s.loop.stop(); s.draw({ seconds: 9, step: 0 });
+      const px = window.cob3d.stage.read(), n = px.length / 4; let sum = 0, bright = 0;
+      for (let i = 0; i < n; i++) { const v = px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]; sum += v; if (v > 1.5) bright++; }
+      s.loop.start();
+      return { mean: sum / n / 3, bright, n };
+    });
+    assert.ok(look.mean > 0.01 && look.mean < 0.7, `the picture's mean brightness is ${look.mean}`);
+    assert.ok(look.bright > look.n * 0.002, `only ${look.bright} bright pixels`);
+    // Flying: the button, then a key.
+    await click(await region('FLY')); await page.waitForFunction(() => window.system.controls.kind === 'fly', null, { timeout: wait });
+    const from = await page.evaluate(() => { const L = window.cob3d.L; return [L.EYE_X, L.EYE_Y, L.EYE_Z]; });
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(a => { const L = window.cob3d.L; return Math.hypot(L.EYE_X - a[0], L.EYE_Y - a[1], L.EYE_Z - a[2]) > 0.5; }, from, { timeout: wait });
+    await page.keyboard.up('KeyW');
+    await page.keyboard.press('Escape'); await selected(null);
+    notes.push(`the star system on a ${name}: the sun and a planet picked, the panel kept its press, and W flew.`);
+  });
+}
+
 await visit('three.js draws the same scene', { width: 1280, height: 800 }, 'three.html', async page => {
   await page.waitForFunction(() => /three\.js r\d+/.test(document.getElementById('said').textContent) || document.querySelector('#said.bad'), null, { timeout: 120_000 });
   await page.waitForTimeout(2500);

@@ -239,7 +239,7 @@ export const turns = {
  *  ones past its room are left out, and grow() says so after the frame: lay the blocks out again and rebuild. */
 export function createCast(shapes, blocks) {
   const tables = shapeTables(shapes), shapeBook = shapesBook(tables.rows, tables.kinds);
-  let rows = 0, list = [], places, turnsT, paints, mores, need = new Map(), used = new Map(), byName = new Map();
+  let rows = 0, list = [], places, turnsT, paints, mores, ids = [], need = new Map(), used = new Map(), byName = new Map();
   const most = Math.max(1, ...Object.values(tables.info).map(i => i.count));
   function layout(wanted = new Map()) {
     let first = 0;
@@ -252,7 +252,7 @@ export function createCast(shapes, blocks) {
       first += cap;
       return out;
     });
-    rows = Math.max(1, Math.ceil(first / ROW));
+    rows = Math.max(1, Math.ceil(first / ROW)); ids = [];
     places = new Float32Array(rows * ROW * 4); turnsT = new Float32Array(rows * ROW * 4); paints = new Float32Array(rows * ROW * 4); mores = new Float32Array(rows * ROW * 4);
     byName = new Map(list.map(b => [b.name, b]));
   }
@@ -261,12 +261,18 @@ export function createCast(shapes, blocks) {
     tables,
     get blocks() { return list; },
     get book() { return castBook(rows); },
+    /** How many rows of a thousand and twenty-four there are, and how many actors there is room for. */
+    get rows() { return rows; }, get room() { const b = list.at(-1); return b ? b.first + b.cap : 0; },
+    books() { return { SHAPES: shapeBook, CAST: castBook(rows) }; },
+    /** Who is in row `n` of CAST, from 0: its block, where it is, and the `id` it was put with. */
+    who(n) { const b = list.find(b => n >= b.first && n < b.first + b.cap); return b && { id: ids[n], block: b.name, at: [places[n * 4], places[n * 4 + 1], places[n * 4 + 2]], size: places[n * 4 + 3] }; },
     /** The tables that never change, for stage.hold: the shapes. */
     held() { return { 'SHAPE-CORNERS': tables.corners, 'SHAPE-FACES': tables.faces, 'SHAPE-RANGES': tables.ranges }; },
     /** Empty every row: at the start of a frame. */
-    clear() { mores.fill(0); used.clear(); need.clear(); },
-    /** Put an actor in `block` (its name), at `at`. `shape` is for a block of shape 0. Returns false if the block is full. */
-    put(block, at, { turn = [0, 0, 0, 1], size = 1, tint = [1, 1, 1], flash = 0, glow = 0, age = 0, own = 0, shape } = {}) {
+    clear() { mores.fill(0); ids.length = 0; used.clear(); need.clear(); },
+    /** Put an actor in `block` (its name), at `at`. `shape` is for a block of shape 0, and `id` is
+     *  what engine.pick() says it is: a name, a number or an object of the page's. Returns false if the block is full. */
+    put(block, at, { turn = [0, 0, 0, 1], size = 1, tint = [1, 1, 1], flash = 0, glow = 0, age = 0, own = 0, shape, id } = {}) {
       const b = byName.get(block);
       if (!b) throw new Error(`There is no block called ${block}.`);
       need.set(block, (need.get(block) ?? 0) + 1);
@@ -277,6 +283,7 @@ export function createCast(shapes, blocks) {
       places[i] = at[0]; places[i + 1] = at[1]; places[i + 2] = at[2]; places[i + 3] = size;
       turnsT[i] = turn[0]; turnsT[i + 1] = turn[1]; turnsT[i + 2] = turn[2]; turnsT[i + 3] = turn[3];
       paints[i] = tint[0]; paints[i + 1] = tint[1]; paints[i + 2] = tint[2]; paints[i + 3] = flash;
+      if (id !== undefined) ids[b.first + n] = id;
       mores[i] = shape ?? b.shape; mores[i + 1] = glow; mores[i + 2] = age; mores[i + 3] = own;
       return true;
     },

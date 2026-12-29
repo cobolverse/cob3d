@@ -43,10 +43,27 @@
              10 WANT-PITCH         COMP-2.
              10 WANT-DISTANCE      COMP-2.
              10 CAMERA-DRIFT       COMP-2.
+      * Someone has hold of the camera, so it doesn't drift.
+             10 CAMERA-HELD        PIC S9(4) COMP-5.
+                88 CAMERA-IS-HELD  VALUE 1.
              10 CAMERA-EASE        COMP-2.
              10 CAMERA-FOV         COMP-2.
              10 CAMERA-NEAR        COMP-2.
              10 CAMERA-FAR         COMP-2.
+      * Or the camera goes where it likes: it stands at CAMERA-AT,
+      * easing toward WANT-AT, and looks the way it would if it were
+      * circling at the same YAW and PITCH.
+             10 CAMERA-KIND        PIC S9(4) COMP-5.
+                88 CAMERA-CIRCLES  VALUE 0.
+                88 CAMERA-IS-FREE  VALUE 1.
+             10 CAMERA-AT.
+                15 CAMERA-AT-X     COMP-2.
+                15 CAMERA-AT-Y     COMP-2.
+                15 CAMERA-AT-Z     COMP-2.
+             10 WANT-AT.
+                15 WANT-AT-X       COMP-2.
+                15 WANT-AT-Y       COMP-2.
+                15 WANT-AT-Z       COMP-2.
       * Lights. A sun shines along LIGHT-AT; a point light sits at
       * LIGHT-AT in its node, and goes where the node goes. FLICKER
       * is how much a flame wavers, from 0 to 1.

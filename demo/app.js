@@ -63,7 +63,7 @@ function desk({ engine, sources }) {
 
   const dials = document.getElementById('dials'), seen = new Set();
   for (const d of engine.dials) {
-    if (seen.has(d.name) || d.min === undefined || d.max === undefined) continue;
+    if (seen.has(d.name) || d.min == null || d.max == null) continue;
     seen.add(d.name);
     const label = document.createElement('label'), step = (d.max - d.min) / 200;
     label.innerHTML = `<span title="${d.name} in ${d.file}">${d.name}</span><input type="range" min="${d.min}" max="${d.max}" step="${step}" value="${d.value}"><output>${(+d.value).toFixed(2)}</output>`;

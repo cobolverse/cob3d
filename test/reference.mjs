@@ -66,9 +66,10 @@ export function draw(core, sources, { width = 160, height = 90, seconds = 1, ext
     pixel.put({ ...own, ...pictureTables(pixel) });
     const put = (i, out) => {
       if (pass.blend === 'add') { color[i * 4] += out[0]; color[i * 4 + 1] += out[1]; color[i * 4 + 2] += out[2]; }
+      else if (pass.blend === 'over') for (let c = 0; c < 3; c++) color[i * 4 + c] += (out[c] - color[i * 4 + c]) * out[3];
       else { color[i * 4] = out[0]; color[i * 4 + 1] = out[1]; color[i * 4 + 2] = out[2]; }
     };
-    const shade = () => [pixel.L.OUT_R, pixel.L.OUT_G, pixel.L.OUT_B];
+    const shade = () => [pixel.L.OUT_R, pixel.L.OUT_G, pixel.L.OUT_B, pixel.L.OUT_A ?? 1];
     if (!pass.vertex) {                                            // a pass over the whole picture
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { pixel.L.PIXEL_X = x + 0.5; pixel.L.PIXEL_Y = y + 0.5; pixel.RUN(); put(y * w + x, shade()); }
       target.version++;

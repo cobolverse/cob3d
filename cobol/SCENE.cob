@@ -209,12 +209,20 @@
       * The camera eases toward where the page wants it, circles
       * what it looks at, and looks at it through its lens.
        MOVE-CAMERA.
-           COMPUTE WANT-YAW = WANT-YAW + CAMERA-DRIFT * SECONDS-STEP
-           IF WANT-PITCH > 80
-               MOVE 80 TO WANT-PITCH
-           END-IF
-           IF WANT-PITCH < -10
-               MOVE -10 TO WANT-PITCH
+           IF CAMERA-IS-FREE
+               COMPUTE WANT-PITCH = FUNCTION MAX(-85, FUNCTION MIN(85,
+                                    WANT-PITCH))
+           ELSE
+               IF NOT CAMERA-IS-HELD
+                   COMPUTE WANT-YAW = WANT-YAW + CAMERA-DRIFT
+                                    * SECONDS-STEP
+               END-IF
+               IF WANT-PITCH > 80
+                   MOVE 80 TO WANT-PITCH
+               END-IF
+               IF WANT-PITCH < -10
+                   MOVE -10 TO WANT-PITCH
+               END-IF
            END-IF
            COMPUTE EASE = 1 - FUNCTION EXP(0 - CAMERA-EASE
                                               * SECONDS-STEP)
@@ -224,6 +232,9 @@
                                 + (WANT-PITCH - CAMERA-PITCH) * EASE
            COMPUTE CAMERA-DISTANCE = CAMERA-DISTANCE
                          + (WANT-DISTANCE - CAMERA-DISTANCE) * EASE
+           IF CAMERA-IS-FREE
+               PERFORM MOVE-FREELY
+           END-IF
            COMPUTE AT-X = LOOK-X + CAMERA-DISTANCE
                  * FUNCTION COS(CAMERA-PITCH * DEGREES)
                  * FUNCTION SIN(CAMERA-YAW * DEGREES)
@@ -235,6 +246,10 @@
            MOVE AT-X TO EYE-X
            MOVE AT-Y TO EYE-Y
            MOVE AT-Z TO EYE-Z
+           IF CAMERA-CIRCLES
+               MOVE AT-EYE TO CAMERA-AT
+               MOVE AT-EYE TO WANT-AT
+           END-IF
       *    Ahead, to the side and overhead, as the eye sees them.
            COMPUTE AHEAD-X = LOOK-X - AT-X
            COMPUTE AHEAD-Y = LOOK-Y - AT-Y
@@ -304,6 +319,24 @@
            COMPUTE HORIZON-Y = (VIEW-Y(1) * AT-X + VIEW-Y(2) * AT-Y
                              + VIEW-Y(3) * AT-Z + VIEW-Y(4)) / SUM-OF
            MOVE CAMERA-YAW TO SKY-TURN.
+
+      * A free camera looks at a point CAMERA-DISTANCE ahead of where
+      * it stands, and the rest is as if it circled that.
+       MOVE-FREELY.
+           COMPUTE CAMERA-AT-X = CAMERA-AT-X
+                               + (WANT-AT-X - CAMERA-AT-X) * EASE
+           COMPUTE CAMERA-AT-Y = CAMERA-AT-Y
+                               + (WANT-AT-Y - CAMERA-AT-Y) * EASE
+           COMPUTE CAMERA-AT-Z = CAMERA-AT-Z
+                               + (WANT-AT-Z - CAMERA-AT-Z) * EASE
+           COMPUTE LOOK-X = CAMERA-AT-X - CAMERA-DISTANCE
+                 * FUNCTION COS(CAMERA-PITCH * DEGREES)
+                 * FUNCTION SIN(CAMERA-YAW * DEGREES)
+           COMPUTE LOOK-Y = CAMERA-AT-Y - CAMERA-DISTANCE
+                 * FUNCTION SIN(CAMERA-PITCH * DEGREES)
+           COMPUTE LOOK-Z = CAMERA-AT-Z - CAMERA-DISTANCE
+                 * FUNCTION COS(CAMERA-PITCH * DEGREES)
+                 * FUNCTION COS(CAMERA-YAW * DEGREES).
 
       * ------------------------------------------------------------
       * A light: a sun keeps its way; a point light goes where its

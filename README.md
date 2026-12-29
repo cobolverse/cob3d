@@ -16,7 +16,8 @@ It isn't a port of three.js. It takes three.js's core ideas and writes them the 
 | three.js | cob3d |
 |---|---|
 | `Object3D` and a scene graph | `01 SCENE` in [`SCENE.cpy`](cobol/SCENE.cpy): a table of nodes, each a move, a turn (a quaternion), a size and a sway. [`SCENE.cob`](cobol/SCENE.cob) walks it, parents first, and writes every node's matrix, a column to an `OCCURS` |
-| `PerspectiveCamera`, `OrbitControls` | the `CAMERA` group in the same record: it eases toward where the page wants it, and SCENE makes the view and lens matrices |
+| `PerspectiveCamera`, `OrbitControls`, `FlyControls` | the `CAMERA` group in the same record: it circles a point or stands free, eases toward where the page wants it, and SCENE makes the view and lens matrices |
+| `Raycaster`, `Vector3.project` | [`PICK.cob`](cobol/PICK.cob), which asks of every row of the cast whether the line from the eye goes through its triangles, and [`PIN.cob`](cobol/PIN.cob), where a point of the world is on the screen |
 | `PointLight`, `DirectionalLight` | the `LIGHT` table: a point light rides on a node, so the flame swings with the lamp, and wavers by two waves that never line up |
 | `BufferGeometry` | tables loaded from the glTF file: `TRIANGLES`, `POSITIONS`, `NORMALS-IN`, `TANGENTS` and `UVS`, a thousand and twenty-four to a row. Their sizes are written into a copybook as the model loads, as a COBOL shop would generate one from a data dictionary |
 | the vertex shader | [`MESH.cob`](cobol/MESH.cob): called three times for each triangle, it looks up the triangle, then the corner, then the corner's node |
@@ -46,11 +47,13 @@ requestAnimationFrame(function tick() { engine.frame(); requestAnimationFrame(ti
 |---|---|
 | `show(model, { nodes, lights })` | a model from `loadGLTF`. `nodes` is its node list, changed if you like: [`demo/lantern.js`](demo/lantern.js) adds a hook for the lamp to swing from |
 | `node.sway` | `{ axis, degrees, seconds, phase }`: a turn that rises and falls with the clock, worked out in SCENE |
-| `camera({ yaw, pitch, distance, lookAt, fov, drift, ease, now })` | where the camera wants to be. It eases there unless `now` |
+| `camera({ yaw, pitch, distance, lookAt, at, free, fov, drift, ease, now })` | where the camera wants to be. It eases there unless `now`. With `lookAt` it circles that point; with `at` it stands there and looks along `yaw` and `pitch` |
 | `build(extra)` | puts the sky, the ground and a pass for each material on the stage. `extra` is more [cobgl passes](https://github.com/cobolverse/cobgl#the-stage), such as your own COBOL material |
 | `engine.L` | SCENE's `LINKAGE SECTION`, as cobgl's JavaScript target has it: the whole scene graph, to read or change |
 | `engine.dials`, `engine.stage.turn(name, value)` | every `VALUE` with an 88 range, such as `EXPOSURE` or `WETNESS`, and a way to turn it without compiling |
+| `loadSources(base)` | the engine's COBOL as text, for `createEngine(canvas, { sources })` and `createCore`. Without it, `createEngine` fetches its own |
 | `createCore(sources)` | everything but the GPU, for tests and for the reference renderer |
+| `createMeter(gl)`, in `src/meter.js` | the frame meter of the demo pages: the time between frames, and the GPU's own where the browser gives it |
 | `createEngine(canvas, { direct, antialias, indexed, blend })` | `direct` (on) draws straight on the canvas, so `engine.stage.read()` has to come in the same task as the frame; `antialias` (off) smooths edges by multisampling; `indexed` (on) draws from the model's list of corners. Off, MESH is called three times a triangle, which SwiftShader runs faster for very dense meshes; `blend` (off) reads a texture seen small from two of its smaller copies and blends them, as three.js does, where off reads the nearest one |
 
 A material of your own is a pixel program that `COPY`s `SHADING`, `LIGHTS` and `AMBIENT`, fills in `SHADE-NORMAL`,
@@ -117,6 +120,49 @@ The reference renderer draws all of it: pictures at their scale, instanced draws
 written. [`test/fx.test.mjs`](test/fx.test.mjs) holds each program to plain JavaScript (BLUR's bell, BRIGHT's knee,
 ACES, a glow's corners, a turned corner, the sun's box and who is in its way), and CI draws the yard on the GPU and on
 the CPU and holds one to the other, in Chrome on SwiftShader and on Windows through Direct3D 11.
+
+## Point, click and draw over it
+
+A game or a map needs words and buttons over its planets, and to know which planet was clicked.
+[The star system](https://cobolverse.github.io/cob3d/system.html) has both: cob3d draws the planets and cobgl's overlay
+the names, the map and the panel, in the same frame of the same canvas.
+
+```js
+import { createEngine, createCast, createInput, createLoop, createOverlay, createFont, createControls } from './cob3d/src/cob3d.js';
+
+const engine = await createEngine(canvas, { film: true, ground: false });
+const cast = createCast({ 1: ball }, [{ name: 'PLANETS', shape: 1, cap: 8 }]);
+const input = createInput(canvas), controls = createControls(engine, { kind: 'orbit' });
+const ink = createOverlay({ fonts: { BODY: createFont({ family: 'sans-serif' }) } });
+engine.stage.hold({ ...cast.held(), ...ink.held() });
+engine.build([...cast.passes(engine.sources), ink.pass()]);      // the overlay comes last, after the film
+
+createLoop(({ seconds, step }) => {
+  const now = input.poll(), over = ink.at(now.x, now.y);          // the overlay has the pointer first
+  controls.step(now, step, { over: over !== null });
+  cast.clear(); cast.put('PLANETS', at, { id: 'MARS', size: 2 });
+  engine.begin(seconds);                                          // SCENE runs: the camera is this frame's
+  const hit = over === null && now.clicked ? engine.pick(cast, now.x, now.y) : null;
+  const p = engine.pin(at);
+  ink.clear(...engine.size);
+  if (p.inside) ink.text(hit?.id ?? 'Mars', p.x + 12, p.y, '#fff');
+  engine.end({ ...cast.values(), ...ink.values() });              // and everything is drawn
+}).start();
+```
+
+| | |
+|---|---|
+| `engine.begin(seconds)`, `engine.end(values)` | the two halves of `frame`. Between them the camera is where it will be drawn from, so names don't trail behind what they name |
+| `engine.pin([x, y, z])` | where that is on the canvas, in CSS pixels: `{ x, y, deep, inside }` |
+| `engine.pick(cast, x, y, { slack })` | what is there, nearest first: the `id` it was `put` with, and where the line met it. `slack` is how many pixels off still counts, for small things and for fingers |
+| `createControls(engine, { kind })` | `'orbit'`, `'fly'` or `'walk'`; `step(now, dt, { over })` each frame, and `become(kind)` |
+| `createInput`, `createLoop`, `createOverlay`, `createFont`, `loadPicture` | cobgl's own: [input, time and an overlay](https://github.com/cobolverse/cobgl#input-time-and-an-overlay) |
+
+`pick` tests triangles on the CPU and knows the cast only, not the nodes of a glTF model. It reads no pixels back from
+the GPU, so it doesn't make the frame wait. [`test/pointing.test.mjs`](test/pointing.test.mjs) holds both programs to
+plain JavaScript and to what the reference renderer drew.
+
+Changing the code? [`AGENTS.md`](AGENTS.md) says where things are, what to run and what to keep to, for people and for AI agents.
 
 ## How do we know it's right?
 
