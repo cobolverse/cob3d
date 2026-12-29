@@ -30,6 +30,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      slower: ${{ steps.bench.outputs.slower }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,11 +44,15 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright-core@1
           SHOTS=shots LOG_SHOTS=1 node site/check.mjs _site
       - name: Run the bench, and hold it to the baseline
-        run: node bench/ci.mjs _site
+        id: bench
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          node bench/ci.mjs _site
         env:
           SIZE: ${{ inputs.size || '640x360' }}
           SCENES: ${{ inputs.scenes || '' }}
           RUNS: ${{ inputs.runs || '3' }}
+          SLOWER: ask
       - name: Keep the screenshots and the race
         if: always()
         uses: actions/upload-artifact@v4
@@ -56,6 +62,28 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
+  slower:
+    # The scenes that got slower than the baseline, measured again on another runner, as the ratio
+    # to three.js depends on the processor. One that is slow here too fails.
+    needs: build
+    if: needs.build.outputs.slower != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Measure the slower scenes again
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          sh site/build.sh _site
+          npm install --no-save --no-audit --no-fund playwright-core@1
+          node bench/ci.mjs _site
+        env:
+          SIZE: ${{ inputs.size || '640x360' }}
+          SCENES: ${{ needs.build.outputs.slower }}
+          RUNS: ${{ inputs.runs || '3' }}
 
   direct3d:
     # Chrome on Windows draws WebGL through ANGLE's Direct3D 11 backend, which turns down GLSL that
@@ -88,8 +116,12 @@ jobs:
           if-no-files-found: ignore
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
-    needs: [build, direct3d]
+    # `slower` is skipped when nothing was, which would skip this too without the first line.
+    if: >-
+      !cancelled() && needs.build.result == 'success' && needs.direct3d.result == 'success'
+      && (needs.slower.result == 'success' || needs.slower.result == 'skipped')
+      && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
+    needs: [build, direct3d, slower]
     runs-on: ubuntu-latest
     permissions:
       pages: write

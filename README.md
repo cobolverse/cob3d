@@ -192,7 +192,7 @@ is the lantern alone, at 1280 by 720.
 
 CI has no graphics card, so its numbers come from SwiftShader, Chrome's software GPU. Each build runs the bench, puts the
 table in its summary and on the bench page, and fails if a scene's cob3d ÷ three.js gets clearly worse than
-[`bench/baseline.json`](bench/baseline.json). On December 26, 2026, at 640 by 360 on SwiftShader, before and after the
+[`bench/baseline.json`](bench/baseline.json), and is worse again when it is measured on a second machine. On December 26, 2026, at 640 by 360 on SwiftShader, before and after the
 speedups in this repository and [cobgl#15](https://github.com/cobolverse/cobgl/pull/15):
 
 | Scene | cob3d ÷ three.js, before | after |
