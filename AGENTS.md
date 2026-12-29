@@ -9,15 +9,19 @@ CPU, the materials on the GPU. Plain JavaScript modules around the COBOL, no bui
 | Path | What |
 |---|---|
 | `cobol/SCENE.cob`, `cobol/SCENE.cpy` | the scene graph, the lights and the camera, circling or free |
-| `cobol/PIN.cob`, `cobol/PICK.cob` | where a point is on the screen; what of the cast is under the pointer |
+| `cobol/PIN.cob`, `cobol/PICK.cob` | where a point is on the screen; what of a cast or a crowd is under the pointer |
+| `cobol/ORDER.cob` | puts what can be seen through in order, the furthest first |
 | `cobol/` | the rest: materials, lighting, and the effects (film, glows, cast, shadows) |
 | `src/cob3d.js` | `createEngine` and `createCore`; also hands on cobgl's input, clock and overlay |
 | `src/pointing.js` | runs PIN and PICK |
 | `src/controls.js` | the camera moved by input: `orbit`, `fly`, `walk` |
 | `src/fx.js` | the film, glows, particles, cast and shadows |
+| `src/crowd.js` | thousands of actors in tables that stay on the GPU, filled by the page or by a COBOL program |
+| `src/print.js` | a sheet of letters for any material, and words that stand in the world |
+| `src/tables.js` | tables between the GPU's layout and the JavaScript target's |
 | `src/gltf.js`, `src/mips.js`, `src/books.js` | models, their textures' smaller copies, and the copybooks written from them |
 | `src/meter.js` | frame times |
-| `demo/` | the pages' own code: `lantern.js`, `effects.js`, `system.js`; `demo/cob/` the star system's COBOL |
+| `demo/` | the pages' own code: `lantern.js`, `effects.js`, `system.js`, `stockroom.js`; `demo/cob/` the star system's and the stockroom's COBOL |
 | `test/reference.mjs` | the reference renderer: the same COBOL, drawn on the CPU |
 | `bench/` | cob3d against three.js, and the baseline CI holds it to |
 | `vendor/cobgl/` | cobgl's `src/`, unchanged; `VERSION` says from which commit |
@@ -26,7 +30,7 @@ CPU, the materials on the GPU. Plain JavaScript modules around the COBOL, no bui
 
 ```sh
 npm test                                   # Node; glslang-tools for the GLSL
-sh site/build.sh _site && node site/check.mjs _site    # Chrome: every page, and the GPU against the reference
+sh site/build.sh _site && node site/check.mjs _site    # Chrome: every page, and the GPU against the reference; ONLY=name for some
 node bench/ci.mjs _site                    # after a change to a shader or to the stage
 ```
 
@@ -40,8 +44,10 @@ slower than the baseline is measured again on another runner, and fails if it is
 - A frame that has names or picking goes `input.poll()`, `controls.step()`, `engine.begin()`, `pin` and `pick`,
   `engine.end()`. Between `begin` and `end` the camera is this frame's; before `begin` it is the last one's.
 - The overlay's pass is the last one, after the film, and it has the pointer before the scene does.
-- `pick` and the vertex program CRAFT have to agree on where a corner is. Change both, and `test/pointing.test.mjs`
-  compares them at every pixel.
+- `pick` and the vertex program CRAFT have to agree on where a corner is. Change both, and `test/pointing.test.mjs` and
+  `test/crowd.test.mjs` compare them at every pixel.
+- What can be seen through is a pass with `clear: true`: the engine puts it after all that is solid. A pass with `ready` is
+  told the frame's values before it is drawn, and one with `held` has those tables held when it is built.
 - A new shader or a change to one is held to the reference renderer. Don't loosen its limits, or the bench's baseline, to get green.
 - COBOL is fixed format, columns 8 to 72.
 - A new page is copied by `site/build.sh`, visited by `site/check.mjs` at desktop and phone size, and linked from another page.

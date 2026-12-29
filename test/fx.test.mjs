@@ -53,8 +53,8 @@ test('every line of the effects\' COBOL fits in columns 8 to 72', () => {
     book.split('\n').forEach((l, i) => assert.ok(l.length <= 72, `${name} book line ${i + 1} is ${l.length} columns`));
 });
 
-test('the star system\'s own COBOL fits in columns 8 to 72', () => {
-  for (const name of ['STARFIELD', 'PLANET']) readFileSync(new URL(`../demo/cob/${name}.cob`, import.meta.url), 'utf8').split('\n').forEach((l, i) => {
+test('the star system\'s and the stockroom\'s own COBOL fits in columns 8 to 72', () => {
+  for (const name of ['STARFIELD', 'PLANET', 'STOCK', 'CARTON']) readFileSync(new URL(`../demo/cob/${name}.cob`, import.meta.url), 'utf8').split('\n').forEach((l, i) => {
     assert.ok(l.length <= 72, `${name} line ${i + 1} is ${l.length} columns`);
     if (l.trim()) assert.ok(/^ {6}[ *]/.test(l), `${name} line ${i + 1} starts in the wrong column`);
   });
