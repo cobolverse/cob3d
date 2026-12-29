@@ -119,7 +119,7 @@ test('the overlay goes over the scene and the film, and a label lands on the thi
 });
 
 test('a camera that was held drifts again when it is let be, unless the page has turned its drift off meanwhile', () => {
-  for (const [drift, moved] of [[4, 4], [0, 0]]) {
+  for (const [drift, moved] of [[4, 1], [0, 0]]) {                       // a frame is a quarter of a second at most
     const c = core({ lookAt: [0, 0, 0], yaw: 0, pitch: 0, distance: 10, drift: 4 }), L = c.L, k = createControls(c);
     c.values(0);
     k.step(now({ pressed: true, down: true, fingers: 1 }), 0.1); c.values(1); near([L.WANT_YAW], [0]);
