@@ -38,24 +38,51 @@ export class CobolError extends Error {
 
 // Columns 1-6 are a sequence number, 7 is the indicator, 8-72 is the program,
 // 73-80 name the deck. Text past column 72 does not exist.
+// A - in column 7 continues the line before. A literal that line leaves open runs to column 72, spaces and
+// all, and goes on after the quote that starts this line; anything else goes on from this line's first
+// character.
 export function readFixed(source, file) {
   const out = [];
+  // The quote a line leaves open, if it does, outside a *> comment.
+  const open = text => {
+    let q = '';
+    for (let k = 0; k < text.length; k++) {
+      if (q) { if (text[k] === q) q = text[k + 1] === q ? (k++, q) : ''; }
+      else if (text[k] === '"' || text[k] === "'") q = text[k];
+      else if (text.startsWith('*>', k)) return '';
+    }
+    return q;
+  };
   source.split(/\r?\n/).forEach((raw, i) => {
-    const ind = raw[6] ?? ' ';
+    const ind = raw[6] ?? ' ', at = { line: i + 1, file };
     if (ind === '*' || ind === '/' || raw.trim() === '') return;
-    if (ind !== ' ') throw new CobolError(`Column 7 holds "${ind}". Only a blank, * or / is supported there.`, { line: i + 1, file });
-    let text = raw.slice(7, 72);
+    if (ind === '-') {
+      const last = out.at(-1), rest = raw.slice(7, 72), from = rest.search(/\S/);
+      if (!last) throw new CobolError('A - in column 7 continues the line before, and there is none.', at);
+      if (from < 0) return;
+      const q = open(last.text);
+      if (q) {
+        if (rest[from] !== q) throw new CobolError(`The line before leaves a literal open, so this one has to go on with ${q}.`, at);
+        last.text = last.text.padEnd(65) + rest.slice(from + 1);
+      } else last.text = last.text.replace(/\s+$/, '') + rest.slice(from);
+      return;
+    }
+    if (ind !== ' ') throw new CobolError(`Column 7 holds "${ind}". Only a blank, *, / or - is supported there.`, at);
+    out.push({ ...at, text: raw.slice(7, 72) });
+  });
+  for (const l of out) {
+    let text = l.text;
     for (let k = 0, q = ''; k < text.length; k++) {      // *> starts a comment, outside a literal
       if (q) { if (text[k] === q) q = ''; }
       else if (text[k] === '"' || text[k] === "'") q = text[k];
       else if (text.startsWith('*>', k)) { text = text.slice(0, k); break; }
     }
-    out.push({ line: i + 1, file, text });
-  });
+    l.text = text;
+  }
   return out;
 }
 
-const TOKEN = /\s+|==|[Xx]"[0-9A-Fa-f]*"|[Xx]'[0-9A-Fa-f]*'|"(?:[^"]|"")*"|'(?:[^']|'')*'|\*\*|<=|>=|<>|\d+\.\d+(?![\w-])|(?<![\w)])\.\d+(?![\w-])|\d+(?![\w-])|[A-Za-z0-9]+(?:-+[A-Za-z0-9]+)*|[-+*/=<>():.,;]/y;
+const TOKEN = /\s+|==|[Xx]"[0-9A-Fa-f]*"|[Xx]'[0-9A-Fa-f]*'|"(?:[^"]|"")*"|'(?:[^']|'')*'|\*\*|<=|>=|<>|\d+\.\d+(?![\w-])|(?<![\w)])\.\d+(?![\w-])|\d+(?![\w-])|[A-Za-z0-9]+(?:-+[A-Za-z0-9]+)*|[-+*/=<>():.,;$]/y;
 
 function lex(lines) {
   const toks = [];
@@ -150,6 +177,38 @@ const FIG_TEXT = { SPACE: ' ', SPACES: ' ', 'LOW-VALUE': '\0', 'LOW-VALUES': '\0
 const BINARY = { 'BINARY-CHAR': 1, 'BINARY-SHORT': 2, 'BINARY-LONG': 4, 'BINARY-DOUBLE': 8 };
 const DATA_WORDS = ['PIC', 'PICTURE', 'COMP-1', 'COMP-2', 'COMP-5', 'COMP', 'COMPUTATIONAL', 'BINARY', 'VALUE', 'OCCURS', 'USAGE',
   'VALUES', 'REDEFINES', 'IS', 'EXTERNAL', 'ANY', 'DISPLAY', 'COMP-3', 'PACKED-DECIMAL', ...Object.keys(BINARY)];
+
+/* An edited picture, such as ZZ,ZZ9.99-, $$$,$$9.99 or 9(3)CR: text that a number is written into to be
+ * shown. Each character is a digit (9), a digit that is a space while every digit on its left is zero (Z),
+ * or a star (*), the point, a character put in (, B 0 /), or a sign or a currency sign, which two or more
+ * in a row make float up to the first digit that isn't zero. V is a point that takes no room. */
+function edited(pic, tok, ps) {
+  const mask = pic.replace(/(.)\((\d+)\)/g, (_, ch, n) => ch.repeat(+n)), pos = [];
+  const bad = why => ps.fail(`PIC ${pic}: ${why}`, tok);
+  let body = mask, tail = '';
+  if (/(CR|DB)$/.test(body)) { tail = body.slice(-2); body = body.slice(0, -2); }
+  if (/[+-]$/.test(body) && body.length > 1 && !/^[+-]{2}/.test(body.slice(-2))) { tail = body.at(-1); body = body.slice(0, -1); }
+  const floating = ['$', '+', '-'].find(ch => body.split(ch).length > 2);
+  let first = true, point = false, star = false;
+  for (const ch of body) {
+    if (ch === 'V') { if (point) bad('it has two points.'); point = true; pos.push({ k: 'v' }); continue; }
+    if (ch === '.') { if (point) bad('it has two points.'); point = true; pos.push({ k: 'point' }); continue; }
+    if (ch === floating) { pos.push({ k: first ? 'float0' : 'float', ch, frac: point }); first = false; continue; }
+    if (ch === '9') pos.push({ k: 'digit', frac: point });
+    else if (ch === 'Z' || ch === '*') { pos.push({ k: 'sup', frac: point }); if (ch === '*') star = true; }
+    else if (',B0/'.includes(ch)) pos.push({ k: 'ins', ch: ch === 'B' ? ' ' : ch });
+    else if (ch === '$') pos.push({ k: 'char', ch });
+    else if (ch === '+' || ch === '-') pos.push({ k: 'sign', ch });
+    else bad(`${ch} can't go there.`);
+  }
+  if (pos.some(p => p.k === 'float' && p.frac)) bad('a floating sign stops at the point.');
+  if (tail) pos.push({ k: 'sign', ch: tail });
+  // Each digit's place: 10^k of the number with as many decimals as the picture has.
+  const digits = pos.filter(p => ['digit', 'sup', 'float'].includes(p.k));
+  digits.forEach((p, i) => { p.w = digits.length - 1 - i; });
+  if (digits.length > 9) bad('a GPU writes nine digits at most.');
+  return { mask, pos: pos.filter(p => p.k !== 'v'), digits: digits.length, scale: digits.filter(p => p.frac).length, star, blank: !digits.some(p => p.k === 'digit') };
+}
 
 class Parser {
   constructor(toks, eofLine, file) {
@@ -253,8 +312,11 @@ class Parser {
         if (c.t === 'USAGE' || c.t === 'IS') continue;
         if (c.t === 'PIC' || c.t === 'PICTURE') {
           this.eat('IS');
+          // A picture is everything up to a space: a comma in it is noise to the lexer, and a full stop
+          // is the end of the entry only when what follows it is apart.
           let pic = this.next().t;
-          while (!this.p.space && !this.at('.') && this.p.kind !== 'eof') pic += this.next().t;
+          while (!this.p.space && this.p.kind !== 'eof' && !(this.at('.') && (this.peek().space || this.peek().kind === 'eof'))) pic += (this.toks[this.i - 1].comma ? ',' : '') + this.next().t;
+          if (this.toks[this.i - 1].comma && !this.p.space) pic += ',';
           it.pic = pic; it.picTok = c;
           const count = p => [...p.matchAll(/([X9])(?:\((\d+)\))?/g)].reduce((n, m) => n + (m[2] ? +m[2] : 1), 0);
           if (/^S?(9(\(\d+\))?)+$/.test(pic)) { it.type = 'int'; it.digits = count(pic); it.signed = pic[0] === 'S'; }
@@ -264,7 +326,8 @@ class Parser {
             it.type = 'int'; it.digits = count(whole) + count(part); it.scale = count(part); it.signed = pic[0] === 'S';
           }
           else if (/^(X(\(\d+\))?)+$/.test(pic)) { it.type = 'alnum'; it.bytes = count(pic); }
-          else this.fail(`PIC ${pic} isn't supported. cobgl has integers (PIC S9(n)), decimals (PIC S9(n)V9(n)), floats (COMP-1, COMP-2) and text (PIC X(n)).`, c);
+          else if (/^[9Z*,.\/B0V$+-]+(\(\d+\)[9Z*,.\/B0$+-]*)*(CR|DB)?$/.test(pic) && /[9Z*$+-]/.test(pic)) { it.edit = edited(pic, c, this); it.type = 'alnum'; it.bytes = it.edit.pos.length + it.edit.pos.filter(p => p.ch === 'CR' || p.ch === 'DB').length; }
+          else this.fail(`PIC ${pic} isn't supported. cobgl has integers (PIC S9(n)), decimals (PIC S9(n)V9(n)), floats (COMP-1, COMP-2), text (PIC X(n)) and numbers edited for showing (PIC ZZ,ZZ9.99-).`, c);
         } else if (c.t === 'COMP-1' || c.t === 'COMP-2') { it.type = 'float'; it.usage = c.t; it.bytes = c.t === 'COMP-1' ? 4 : 8; }
         else if (c.t === 'COMP-5') { it.type ??= 'int'; it.usage = 'COMP-5'; }
         else if (c.t === 'COMP-3' || c.t === 'PACKED-DECIMAL') { it.type ??= 'int'; it.usage = 'COMP-3'; }
@@ -661,6 +724,8 @@ function dimsOf(s) { const d = []; for (let a = s; a; a = a.parent) if (a.occurs
 const rootOf = s => { while (s.parent) s = s.parent; return s; };
 // A CALL's parameter stands for an item of its caller. This is the item itself.
 const real = s => { while (s.alias) s = s.alias.sym; return s; };
+// Two facts about a number, the same one (see Words.fact).
+const same = (f, g) => f.sym === g.sym && f.op === g.op && f.v === g.v;
 const leaves = s => s.kids.length ? s.kids.flatMap(leaves) : [s];
 // Note that something is 'read' or 'written'.
 const touch = (sym, how) => {
@@ -741,7 +806,8 @@ const decimalText = (raw, s) => {
   const t = String(Math.abs(raw)).padStart(s + 1, '0');
   return `${raw < 0 ? '-' : ''}${t.slice(0, -s)}.${t.slice(-s)}`;
 };
-const decimalsOf = e => e.src?.includes('.') ? e.src.split('.')[1].length : 0;
+// 0.0006000 has four decimals that count: trailing zeros change nothing but how big the number looks.
+const decimalsOf = e => e.src?.includes('.') ? e.src.split('.')[1].replace(/0+$/, '').length : 0;
 const unparen = e => e.k === 'paren' ? unparen(e.a) : e;
 const some = (e, f) => !!e && (f(e) || some(e.a, f) || some(e.b, f) || (e.args ?? []).some(x => some(x, f)));
 const hasV = e => some(e, x => x.k === 'ref' && !!x.sym.scale);
@@ -777,15 +843,20 @@ class Backend {
   // A whole-number expression, exactly: its code, how many decimals it has, and how big it can get.
   fixed(e) {
     switch (e.k) {
-      case 'num': case 'const': { const s = decimalsOf(e), raw = scaled(e.v, s); return { code: this.num(raw, false), s, max: Math.abs(raw), raw }; }
+      case 'num': case 'const': { const s = decimalsOf(e), raw = scaled(e.v, s); return this.literal_(raw, s); }
       case 'ref': return { code: this.raw(e), s: e.sym.scale ?? 0, max: 10 ** (e.sym.digits ?? NATIVE_DIGITS[e.sym.bytes] ?? 19) - 1 };
       case 'paren': { const a = this.fixed(e.a); return { ...a, code: `(${a.code})` }; }
-      case 'neg': { const a = this.fixed(e.a); return a.raw !== undefined ? { ...a, code: this.num(-a.raw, false), raw: -a.raw } : { ...a, code: `(-${a.code})` }; }
+      case 'neg': {
+        const a = this.fixed(e.a);
+        if (a.raw !== undefined) return this.literal_(-a.raw, a.s);
+        return { ...a, code: a.w ? `${this.wfn('w_neg')}(${a.code})` : `(-${a.code})` };
+      }
       case 'fn': {
         const xs = e.args.map(x => this.fixed(x));
-        if (e.f === 'ABS') return { ...xs[0], code: `${this.intFn('ABS')}(${xs[0].code})` };
-        const s = Math.max(...xs.map(x => x.s)), all = xs.map(x => this.align(x, s));
-        return { code: all.map(x => x.code).reduce((a, b) => `${this.intFn(e.f)}(${a}, ${b})`), s, max: Math.max(...all.map(x => x.max)) };
+        if (e.f === 'ABS') return { ...xs[0], code: xs[0].w ? `${this.wfn('w_abs')}(${xs[0].code})` : `${this.intFn('ABS')}(${xs[0].code})` };
+        const s = Math.max(...xs.map(x => x.s)), all = xs.map(x => this.align(x, s)), max = Math.max(...all.map(x => x.max));
+        if (all.some(x => x.w)) return { code: all.map(x => this.wide(x)).reduce((a, b) => `${this.wfn(e.f === 'MIN' ? 'w_min' : 'w_max')}(${a}, ${b})`), s, max, w: true };
+        return { code: all.map(x => x.code).reduce((a, b) => `${this.intFn(e.f)}(${a}, ${b})`), s, max };
       }
       case 'bin': {
         if (e.op === '/') throw new CobolError('A division inside a bigger expression with decimals in it can\'t be worked out exactly. Divide on its own first, as in COMPUTE Q = A / B, and use Q.', this.tok);
@@ -798,38 +869,86 @@ class Backend {
         }
         const a = this.fixed(e.a), b = this.fixed(e.b);
         if (e.op === '*') return this.times(a, b);
-        const s = Math.max(a.s, b.s), x = this.align(a, s), y = this.align(b, s);
-        return { code: `(${x.code} ${e.op} ${y.code})`, s, max: this.check(x.max + y.max) };
+        const s = Math.max(a.s, b.s), x = this.align(a, s), y = this.align(b, s), max = this.check(x.max + y.max);
+        if (max > this.limit) return { code: `${this.wfn(e.op === '+' ? 'w_add' : 'w_sub')}(${this.wide(x)}, ${this.wide(y)})`, s, max, w: true };
+        return { code: `(${x.code} ${e.op} ${y.code})`, s, max };
       }
     }
   }
-  times(a, b) { return { code: `(${a.code} * ${b.code})`, s: a.s + b.s, max: this.check(a.max * b.max) }; }
+  // A number written in the program, whole or wide.
+  literal_(raw, s) {
+    const max = Math.abs(raw);
+    if (max <= this.limit) return { code: this.num(raw, false), s, max, raw };
+    this.check(max);
+    const h = Math.trunc(raw / 1e9);
+    return { code: `${this.wfn('w_v')}(${h}, ${raw - h * 1e9})`, s, max, raw, w: true };
+  }
+  times(a, b) {
+    const s = a.s + b.s, max = this.check(a.max * b.max);
+    if (max <= this.limit) return { code: `(${a.code} * ${b.code})`, s, max };
+    // A wide number times one of up to nine digits.
+    if (a.w || a.max > b.max) [a, b] = [b, a];
+    if (a.w || a.max >= 1e9) throw new CobolError(`This multiplies two numbers of more than nine digits, and ${this.room}. Give the items fewer digits.`, this.tok);
+    return { code: `${this.wfn('w_mul')}(${this.wide(b)}, ${a.code})`, s, max, w: true };
+  }
   // The same number with s decimals.
   align(x, s) {
     if (x.s >= s) return x;
-    const m = 10 ** (s - x.s), max = this.check(x.max * m);
-    return x.raw !== undefined ? { code: this.num(x.raw * m, false), s, max, raw: x.raw * m } : { code: `(${x.code} * ${this.num(m, false)})`, s, max };
+    let m = 10 ** (s - x.s), max = this.check(x.max * m);
+    if (x.raw !== undefined) return this.literal_(x.raw * m, s);
+    if (max <= this.limit) return { code: `(${x.code} * ${this.num(m, false)})`, s, max };
+    let code = this.wide(x);
+    for (; m > 1e8; m /= 1e8) code = `${this.wfn('w_mul')}(${code}, 100000000)`;
+    if (m > 1) code = `${this.wfn('w_mul')}(${code}, ${m})`;
+    return { code, s, max, w: true };
   }
-  // Every number along the way has to fit in a whole number.
+  /* ---- wide numbers
+   * A GPU's whole numbers have 32 bits, and GLSL ES has no longer ones, so a number of ten to eighteen
+   * digits along the way is two of them: ivec2(hi, lo) is hi * 10^9 + lo, both with the number's sign.
+   * The helpers are written once, and JavaScript runs them as they are, so the GnuCOBOL test checks
+   * the GPU's arithmetic too. Items still hold nine digits; an answer too big for its item loses the
+   * digits on the left, as COBOL's do. The C target has 64-bit numbers and needs none of this. */
+  wide(x) { return x.w ? x.code : `${this.wfn('w_n')}(${x.code})`; }
+  wfn(name) { if (!this.wideLimit) throw new CobolError(`This needs numbers of more than ${String(this.limit).length - 1} digits along the way.`, this.tok); return this.help(null, name); }
+  // A wide number in an item: cut to the item's digits if it might not fit.
+  narrow(x, sym) {
+    if (!x.w) return x.code;
+    if (x.max <= this.limit) return `${this.wfn('w_int')}(${x.code})`;
+    const d = sym?.digits;
+    if (!d || d > 9) throw new CobolError(`${sym ? `${sym.name} has ${d ?? 'no'} digits` : 'This answer has more than nine digits'}, and a GPU's items hold nine. The C target holds 18.`, this.tok);
+    return `${this.wfn('w_cut')}(${x.code}, ${this.num(10 ** d, false)})`;
+  }
+  // x / 10^k, cut toward zero or rounded half away from it.
+  wshift(x, k, rounded) {
+    let code = this.wide(x), rest = rounded ? k - 1 : k;
+    for (; rest > 8; rest -= 8) code = `${this.wfn('w_divn')}(${code}, 100000000)`;
+    if (rest > 0) code = `${this.wfn('w_divn')}(${code}, ${this.num(10 ** rest, false)})`;
+    if (rounded) code = `${this.wfn('w_round10')}(${code})`;
+    return { code, s: x.s - k, max: Math.ceil(x.max / 10 ** k), w: true };
+  }
+  // Every number along the way has to fit in a whole number, or in two.
   check(max) {
-    if (max > this.limit) {
-      const digits = String(Math.round(max)).length;
+    if (max > (this.wideLimit ?? this.limit)) {
+      const digits = Math.floor(Math.log10(max)) + 1;
       throw new CobolError(`This needs numbers of ${digits} digits along the way, and ${this.room}. Give the items fewer digits, or use COMP-1 where it doesn't have to be exact.`, this.tok);
     }
     return max;
   }
-  limit = 2147483647; room = 'a GPU\'s whole numbers hold 9';
+  limit = 2147483647; wideLimit = 999999999999999999; room = 'cobgl works to 18 on a GPU';
   // What to store in an item: a float, or a whole number that has as many decimals as the item.
   rvalue(to, e, rounded) {
     const sym = to.sym, t = sym.scale ?? 0;
     if (sym.type === 'float') {
-      if (hasV(e) && exactly(e) && !hasDiv(e)) { const x = this.fixed(e); return x.s ? `(${this.toFloat(x.code)} / ${this.num(10 ** x.s, true)})` : this.toFloat(x.code); }
+      if (hasV(e) && exactly(e) && !hasDiv(e)) {
+        const x = this.fixed(e), f = x.w ? `${this.wfn('w_float')}(${x.code})` : this.toFloat(x.code);
+        return x.s ? `(${f} / ${this.num(10 ** x.s, true)})` : f;
+      }
       return this.ex(e, true);
     }
     if (t || hasV(e)) {
       const q = unparen(e);
       if (q.k === 'bin' && q.op === '/' && exactly(q.a) && exactly(q.b)) return this.divide(to, q, t, rounded);
-      if (q.k === 'bin' && q.op === '*' && exactly(q)) return this.product(q, t, rounded);
+      if (q.k === 'bin' && q.op === '*' && exactly(q)) return this.product(q, t, rounded, sym);
       if (exactly(e)) return this.rescale(this.fixed(e), t, rounded, sym);
       // A float on the way: cut, or rounded away from zero, as GnuCOBOL does.
       return `${this.intFn('cob_fraw')}(${this.ex(e, true)}, ${this.num(10 ** t, true)}, ${t}, ${rounded ? 1 : 0})`;
@@ -841,19 +960,22 @@ class Backend {
     // MOVE 1234567 TO an item of three whole digits keeps 567, as COBOL does, and 567.00 fits where 1234567.00 might not.
     if (x.s < t && x.max * 10 ** (t - x.s) > this.limit && sym?.digits) {
       const m = 10 ** (sym.digits - t + x.s);
-      if (m - 1 < x.max) x = { code: `${this.intFn('cob_cut')}(${x.code}, ${this.num(m, false)})`, s: x.s, max: m - 1 };
+      if (m - 1 < x.max && (!x.w || m <= 1e9)) x = { code: x.w ? `${this.wfn('w_cut')}(${x.code}, ${this.num(m, false)})` : `${this.intFn('cob_cut')}(${x.code}, ${this.num(m, false)})`, s: x.s, max: m - 1 };
     }
-    if (x.s <= t) return this.align(x, t).code;
+    if (x.s <= t) return this.narrow(this.align(x, t), sym);
+    if (x.w) return this.narrow(this.wshift(x, x.s - t, rounded), sym);
     const m = this.num(10 ** (x.s - t), false);
     return `${this.intFn(rounded ? 'cob_round' : 'cob_sdiv')}(${x.code}, ${m})`;
   }
   // A * B, where the product would be too big but what is kept of it isn't, as in money times a rate:
   // the part of A over the decimals that are dropped, times B, plus what is left of A times B, cut.
-  product(q, t, rounded) {
-    const a = this.fixed(q.a), b = this.fixed(q.b), d = a.s + b.s - t - (rounded ? 1 : 0);
-    if (a.max * b.max <= this.limit || d <= 0) return this.rescale(this.times(a, b), t, rounded);
-    const m = 10 ** d;
-    this.check(Math.ceil(a.max / m) * b.max + b.max); this.check((m - 1) * b.max);
+  // Where that doesn't fit either, the product is wide.
+  product(q, t, rounded, sym) {
+    const a = this.fixed(q.a), b = this.fixed(q.b), d = a.s + b.s - t - (rounded ? 1 : 0), m = 10 ** d;
+    if (a.max * b.max <= this.limit || d <= 0 || a.w || b.w || Math.ceil(a.max / m) * b.max + b.max > this.limit || (m - 1) * b.max > this.limit) {
+      if (!this.wideLimit) { this.check(Math.ceil(a.max / m) * b.max + b.max); this.check((m - 1) * b.max); }
+      return this.rescale(this.times(a, b), t, rounded, sym);
+    }
     const v = `${this.intFn('cob_mulcut')}(${a.code}, ${b.code}, ${this.num(m, false)})`;
     return rounded ? `${this.intFn('cob_round')}(${v}, 10)` : v;
   }
@@ -861,10 +983,24 @@ class Backend {
   divide(to, q, t, rounded) {
     const a = this.fixed(q.a), b = this.fixed(q.b), k = t + b.s - a.s + (rounded ? 1 : 0), div = this.intFn('cob_sdiv');
     let top = a.code, v;
+    // By a power of ten, which only moves the point.
+    const n = b.raw > 0 && /^10*$/.test(String(b.raw)) ? String(b.raw).length - 1 - b.s : -1;
+    if (n >= 0) return this.rescale({ ...a, s: a.s + n, raw: undefined }, t, rounded, to.sym);
+    if (b.w) throw new CobolError(`This divides by a number of more than nine digits, and ${this.room}. Give the items fewer digits.`, this.tok);
+    // ROUNDED wants a digit more than the item has, and an item of nine has no room for it in one whole number.
+    const longer = rounded && k > 0 && a.max * 10 ** k > this.limit && (to.sym.digits ?? 18) + 1 > String(this.limit).length - 1;
+    if (a.w || (longer && this.wideLimit && a.max * 10 ** k <= this.wideLimit)) {
+      // A wide number over one of up to eight digits, a digit at a time.
+      if (b.max * 10 > this.limit) throw new CobolError(`This divides a number of more than nine digits by one of nine, and a GPU's whole numbers hold the one digit more that long division needs. Give the divisor fewer digits.`, this.tok);
+      const x = k > 0 ? this.align(a, a.s + k) : k < 0 ? this.wshift(a, -k, false) : a;
+      let w = { code: `${this.wfn('w_divn')}(${this.wide(x)}, ${b.code})`, s: t, max: x.max, w: true };
+      if (rounded) w = { ...w, code: `${this.wfn('w_round10')}(${w.code})`, max: Math.ceil(w.max / 10) };
+      return `(${b.code} != 0 ? ${this.narrow(w, to.sym)} : ${this.raw(to)})`;
+    }
     if (k > 0 && a.max * 10 ** k > this.limit) {
       // Long division, a digit at a time, so that A times 10^k needn't fit. The answer keeps as many digits
       // as the item has, the ones on the right, which is what COBOL keeps of an answer too big for it.
-      this.check(b.max * 10);
+      if (b.max * 10 > this.limit) throw new CobolError(`This needs numbers of ${String(Math.round(b.max * 10)).length} digits along the way, and long division here holds ${String(this.limit).length - 1}. Give the divisor fewer digits.`, this.tok);
       const keep = Math.min(to.sym.digits ?? 18, String(this.limit).length - 1) + (rounded ? 1 : 0);
       v = `${this.intFn('cob_divk')}(${a.code}, ${b.code}, ${k}, ${this.num(10 ** Math.min(keep, String(this.limit).length - 1), false)})`;
     } else {
@@ -911,8 +1047,9 @@ class Backend {
       case 'rel': {
         // Decimals compare exactly, at the same number of decimals.
         if ((hasV(c.a) || hasV(c.b)) && exactly(c.a) && exactly(c.b) && !hasDiv(c.a) && !hasDiv(c.b)) {
-          const a = this.fixed(c.a), b = this.fixed(c.b), s = Math.max(a.s, b.s);
-          return `${this.align(a, s).code} ${c.op} ${this.align(b, s).code}`;
+          const a = this.fixed(c.a), b = this.fixed(c.b), s = Math.max(a.s, b.s), x = this.align(a, s), y = this.align(b, s);
+          if (x.w || y.w) return `${this.wfn('w_cmp')}(${this.wide(x)}, ${this.wide(y)}) ${c.op} 0`;
+          return `${x.code} ${c.op} ${y.code}`;
         }
         const w = isFloat(c.a) || isFloat(c.b); return `${this.ex(c.a, w)} ${c.op} ${this.ex(c.b, w)}`;
       }
@@ -1047,8 +1184,36 @@ const HELPERS = {
   p: m => `int ${m.id}_p(int at, int n, int sg) { int v = 0; int o = (n & 1) ^ 1; for (int k = 0; k < n; k++) { int q = k + o; v = v * 10 + ((${m.id}_b(at + (q >> 1)) >> ((q & 1) == 0 ? 4 : 0)) & 15); } return sg != 0 && (${m.id}_b(at + (n >> 1)) & 15) == 13 ? -v : v; }`,
   pp: m => `void ${m.id}_pp(int at, int n, int sg, int v) { int x = v < 0 ? -v : v; int low = sg == 0 ? 15 : v < 0 ? 13 : 12; for (int k = n >> 1; k >= 0; k--) { ${m.id}_pb(at + k, low | (k == 0 && (n & 1) == 0 ? 0 : (x % 10) << 4)); x = cob_div(x, 10); low = x % 10; x = cob_div(x, 10); } }`,
 };
+// Wide numbers, ivec2(hi, lo) for hi * 10^9 + lo, both with the number's sign (see Backend.wide).
+// Written in the part of GLSL that JavaScript runs too, and no number along the way passes 2^31.
+const WIDE = {
+  w_v: '',
+  w_norm: 'ivec2 w_norm(int h, int l) { int q = cob_div(l, 1000000000); h = h + q; l = l - q * 1000000000; if (h > 0 && l < 0) { h = h - 1; l = l + 1000000000; } if (h < 0 && l > 0) { h = h + 1; l = l - 1000000000; } return w_v(h, l); }',
+  w_n: 'ivec2 w_n(int v) { return w_norm(0, v); }',
+  w_neg: 'ivec2 w_neg(ivec2 a) { return w_v(-a.x, -a.y); }',
+  w_add: 'ivec2 w_add(ivec2 a, ivec2 b) { return w_norm(a.x + b.x, a.y + b.y); }',
+  w_sub: 'ivec2 w_sub(ivec2 a, ivec2 b) { return w_norm(a.x - b.x, a.y - b.y); }',
+  w_cmp: 'int w_cmp(ivec2 a, ivec2 b) { return a.x != b.x ? (a.x < b.x ? -1 : 1) : a.y != b.y ? (a.y < b.y ? -1 : 1) : 0; }',
+  w_abs: 'ivec2 w_abs(ivec2 a) { return a.x < 0 || a.y < 0 ? w_neg(a) : a; }',
+  w_min: 'ivec2 w_min(ivec2 a, ivec2 b) { return w_cmp(a, b) <= 0 ? a : b; }',
+  w_max: 'ivec2 w_max(ivec2 a, ivec2 b) { return w_cmp(a, b) >= 0 ? a : b; }',
+  w_int: 'int w_int(ivec2 a) { return a.x * 1000000000 + a.y; }',
+  w_cut: 'int w_cut(ivec2 a, int m) { return cob_cut(a.y, m); }',
+  w_float: 'float w_float(ivec2 a) { return float(a.x) * 1000000000.0 + float(a.y); }',
+  // x times m, both under 10^9 and neither negative, in groups of three digits.
+  w_mul9: 'ivec2 w_mul9(int x, int m) { int x0 = x % 1000; int x1 = cob_div(x, 1000) % 1000; int x2 = cob_div(x, 1000000); int m0 = m % 1000; int m1 = cob_div(m, 1000) % 1000; int m2 = cob_div(m, 1000000); int c0 = x0 * m0; int c1 = x1 * m0 + x0 * m1 + cob_div(c0, 1000); int c2 = x2 * m0 + x1 * m1 + x0 * m2 + cob_div(c1, 1000); int c3 = x2 * m1 + x1 * m2 + cob_div(c2, 1000); int c4 = x2 * m2 + cob_div(c3, 1000); return w_v(c4 * 1000 + c3 % 1000, (c2 % 1000) * 1000000 + (c1 % 1000) * 1000 + c0 % 1000); }',
+  w_mul: 'ivec2 w_mul(ivec2 a, int m) { int am = m < 0 ? -m : m; ivec2 p = w_mul9(a.y < 0 ? -a.y : a.y, am); ivec2 q = w_mul9(a.x < 0 ? -a.x : a.x, am); ivec2 r = w_norm(p.x + q.y, p.y); return (a.x < 0 || a.y < 0) != (m < 0) ? w_neg(r) : r; }',
+  // Long division by d, a digit at a time: d * 10 has to fit.
+  w_divn: 'ivec2 w_divn(ivec2 a, int d) { int ad = d < 0 ? -d : d; int h = a.x < 0 ? -a.x : a.x; int l = a.y < 0 ? -a.y : a.y; int qh = cob_div(h, ad); int r = h - qh * ad; int ql = 0; int p = 100000000; for (int i = 0; i < 9; i++) { r = r * 10 + cob_div(l, p) % 10; int g = cob_div(r, ad); ql = ql * 10 + g; r = r - g * ad; p = cob_div(p, 10); } return (a.x < 0 || a.y < 0) != (d < 0) ? w_v(-qh, -ql) : w_v(qh, ql); }',
+  w_round10: 'ivec2 w_round10(ivec2 a) { ivec2 q = w_divn(a, 10); int r = a.y < 0 ? -a.y : a.y; return r % 10 < 5 ? q : a.x < 0 || a.y < 0 ? w_add(q, w_v(0, -1)) : w_add(q, w_v(0, 1)); }',
+};
+// What JavaScript makes of them: an ivec2 is an object with x and y.
+const wideJs = t => t ? t.replace(/^(?:ivec2|int|float) (\w+)\(([^)]*)\)/, (_, n, a) => `function ${n}(${a.replace(/\b(?:ivec2|int) /g, '')})`)
+  .replace(/\b(?:ivec2|int) (?=\w+ =)/g, 'let ').replace(/\bfloat\(/g, '(') : 'function w_v(x, y) { return { x, y }; }';
+
 // Which helper needs which, so that each is declared before it is used.
-const NEEDS = { cob_round: ['cob_sdiv'], cob_cut: ['$div'], l1: ['b'], l2: ['b'], l4: ['b'], b2: ['b'], b4: ['b'], d: ['b'], p: ['b'], pl2: ['pb'], pl4: ['pb'], pb2: ['pb'], pb4: ['pb'], pd: ['b', 'pb', '$div'], pp: ['pb', '$div'] };
+const NEEDS = { w_norm: ['$div', 'w_v'], w_n: ['w_norm'], w_neg: ['w_v'], w_add: ['w_norm'], w_sub: ['w_norm'], w_min: ['w_cmp'], w_max: ['w_cmp'], w_abs: ['w_neg'],
+  w_cut: ['cob_cut'], w_mul9: ['$div', 'w_v'], w_mul: ['w_mul9', 'w_norm', 'w_neg'], w_divn: ['$div', 'w_v'], w_round10: ['w_divn', 'w_add'], cob_round: ['cob_sdiv'], cob_cut: ['$div'], l1: ['b'], l2: ['b'], l4: ['b'], b2: ['b'], b4: ['b'], d: ['b'], p: ['b'], pl2: ['pb'], pl4: ['pb'], pb2: ['pb'], pb4: ['pb'], pd: ['b', 'pb', '$div'], pp: ['pb', '$div'] };
 
 // How many bytes an item takes, as GnuCOBOL counts them.
 function byteSize(it) {
@@ -1290,6 +1455,75 @@ class Words extends Backend {
     if (len) return len.k === 'num' ? known(len.v) : { n: `(${this.ex(len, false)})`, cn: null, n0: n };
     return start.k === 'num' ? known(n - start.v + 1) : { n: `(${n + 1} - ${this.ex(start, false)})`, cn: null, n0: n };
   }
+  // A number written into an edited picture, a character at a time, by a helper of its own.
+  editor(m, ed) {
+    // GLSL keeps names with two underscores in a row for itself.
+    const key = `${m.id}_e${ed.mask.replace(/[^0-9A-Z]/g, c => `x${c.charCodeAt(0).toString(16)}`)}`;
+    if (this.helpers.has(key)) return key;
+    this.help(m, 'pb'); this.help(null, 'cob_div');
+    const p10 = k => this.num(10 ** k, false), dg = p => `48 + cob_div(x, ${p10(p.w)}) % 10`, fill = this.ed_fill = ed.star ? 42 : 32;
+    // A digit is left out while every digit on its left is zero. A $ or a floating sign before the
+    // digits stands in a digit's place too, as GnuCOBOL lines a number up, so a digit there, too big
+    // to show, still ends the leading zeros: 1000.00 in $ZZ9V99 is $00000.
+    const sup = p => `y < ${p10(p.w)}`;
+    const first = ed.pos.findIndex(p => ['digit', 'sup', 'float'].includes(p.k));
+    const extra = ed.pos.slice(0, first).some(p => p.k === 'float0' || (p.k === 'char' && p.ch === '$')) ? 1 : 0;
+    // The nearest digit on each side of a position.
+    const near = (i, d) => { for (let j = i + d; j >= 0 && j < ed.pos.length; j += d) if (['digit', 'sup', 'float'].includes(ed.pos[j].k)) return ed.pos[j]; return null; };
+    const sign = ch => ch === '+' ? 'n != 0 ? 45 : 43' : 'n != 0 ? 45 : 32';
+    // The floating string, from its first sign to its last, and whether a place in it is left out.
+    const f0 = ed.pos.findIndex(p => p.k === 'float0'), f1 = ed.pos.findLastIndex(p => p.k === 'float');
+    const left = i => { const p = ed.pos[i]; if (p.k === 'float0') return 'true'; if (p.k === 'float') return sup(p); const l = near(i, -1); return l && l.k === 'float' ? sup(l) : 'true'; };
+    const out = [];
+    let at = 0;
+    for (const [i, p] of ed.pos.entries()) {
+      let v;
+      switch (p.k) {
+        case 'digit': v = dg(p); break;
+        case 'sup': v = p.frac ? dg(p) : `${sup(p)} ? ${fill} : ${dg(p)}`; break;
+        case 'float': case 'float0': case 'ins':
+          if (i >= f0 && i <= f1) {
+            // In a floating string the sign goes in the last place that is left out, a , or a 0 too.
+            const here = left(i), next = i < f1 ? left(i + 1) : 'false', slot = next === 'false' ? here : `${here} && !(${next})`;
+            const shown = p.k === 'ins' ? String(p.ch.charCodeAt(0)) : p.k === 'float' ? dg(p) : '32';
+            v = `${slot} ? ${p.ch === '$' || ed.pos[f0].ch === '$' ? 36 : `(${sign(ed.pos[f0].ch)})`} : ${here} ? 32 : ${shown}`;
+            break;
+          }
+          { const l = near(i, -1) ?? near(i, 1), ch = p.ch.charCodeAt(0);
+            v = l && l.k !== 'digit' && !l.frac ? `${sup(l)} ? ${fill} : ${ch}` : String(ch); }
+          break;
+        case 'point': v = '46'; break;
+        case 'char': v = String(p.ch.charCodeAt(0)); break;
+        case 'sign':
+          // CR and DB stay off a minus zero, though a - or + doesn't.
+          if (p.ch === 'CR' || p.ch === 'DB') { out.push(`${m.id}_pb(at + ${at++}, n != 0 && x != 0 ? ${p.ch.charCodeAt(0)} : 32);`); v = `n != 0 && x != 0 ? ${p.ch.charCodeAt(1)} : 32`; break; }
+          v = sign(p.ch); break;
+      }
+      // A picture with no 9 is all spaces when the number is zero, or all stars but the point.
+      if (ed.blank) v = `z != 0 ? ${ed.star && p.k === 'point' ? 46 : fill} : ${v.includes('?') ? `(${v})` : v}`;
+      out.push(`${m.id}_pb(at + ${at++}, ${v});`);
+    }
+    // s is the sign: 1 for minus, 0 for plus, or -1 for v's own, so that -0.004 is 0.00- as in GnuCOBOL.
+    const all = ed.digits + extra, y = all < 10 ? `cob_cut(v < 0 ? -v : v, ${p10(all)})` : 'v < 0 ? -v : v';
+    const code = `void ${key}(int at, int v, int s) { int y = ${y}; int x = cob_cut(y, ${p10(ed.digits)}); int n = s < 0 ? (v < 0 ? 1 : 0) : s; int z = x == 0 ? 1 : 0; ${out.join(' ')} }`;
+    this.help(null, 'cob_cut');
+    this.helpers.set(key, this.dialect(code));
+    return key;
+  }
+  // MOVE, COMPUTE and the rest into an edited picture: the number, with as many decimals as the picture has.
+  editTo(t, e, rounded) {
+    this.checkWrite(t);
+    const sym = t.sym, ed = sym.edit, q = unparen(e);
+    const as = { ...t, sym: { ...sym, type: 'int', digits: ed.digits, scale: ed.scale || undefined, signed: true, kids: [], edit: undefined } };
+    const v = this.rvalue(as, e, rounded), m = this.inBytes(sym);
+    // A float on its way keeps its sign when what is kept of it is zero.
+    const sg = isFloat(e) && !(hasV(e) && exactly(e)) ? `${this.ex(e, true)} < ${this.num(0, true)} ? 1 : 0` : '-1';
+    const put = `${this.editor(m, ed)}(${this.at(this.place(t))}, ${v}, ${sg});`;
+    // Dividing by zero leaves the picture as it was, as GnuCOBOL does.
+    const exact = q.k === 'bin' && q.op === '/' && exactly(q.a) && exactly(q.b) && (ed.scale || hasV(e));
+    if (exact) { this.line(`if (${this.fixed(q.b).code} != 0) {`); this.depth++; this.line(put); this.depth--; this.line('}'); }
+    else this.line(put);
+  }
   help(m, h) {
     const key = m ? `${m.id}_${h}` : h;
     if (!this.helpers.has(key)) {
@@ -1337,6 +1571,7 @@ class Words extends Backend {
     cob_mulcut: 'int cob_mulcut(int x, int y, int m) { int ax = abs(x); int ay = abs(y); int hi = ax / m; int v = hi * ay + ((ax - hi * m) * ay) / m; return (x < 0) != (y < 0) ? -v : v; }',
     cob_divk: 'int cob_divk(int a, int b, int k, int m) { int ab = abs(b); int q = abs(a) / ab; int r = abs(a) - q * ab; q = q % m; for (int i = 0; i < k; i++) { r = r * 10; int d = r / ab; q = (q % (m / 10)) * 10 + d; r = r - d * ab; } return (a < 0) != (b < 0) ? -q : q; }',
     cob_fraw: 'int cob_fraw(float x, float m, int s, int r) { return r != 0 ? int(sign(x) * floor(abs(x) * m + 0.5)) : int(x * m); }',
+    ...WIDE, w_v: 'ivec2 w_v(int h, int l) { return ivec2(h, l); }',
   };
   intFn(f) { return { ABS: 'abs', MIN: 'min', MAX: 'max' }[f] ?? this.help(null, f); }
   // Reads go through a parameter to the caller's item.
@@ -1357,6 +1592,7 @@ class Words extends Backend {
   }
   assign(to, e, rounded) {
     this.checkWrite(to);
+    this.forget(real(to.sym));
     const m = this.inBytes(to.sym);
     if (!m) return super.assign(to, e, rounded);
     this.line(`${this.store(to, this.rvalue(to, e, rounded))};`);
@@ -1462,7 +1698,10 @@ class Words extends Backend {
   st(s) {
     this.tok = s.tok;
     switch (s.k) {
-      case 'set': if (s.e.k === 'str' || s.to.some(t => this.isText(t))) { for (const t of s.to) { if (s.e.k !== 'str') throw new CobolError(`${t.sym.name} is text, and this puts a number there.`, s.tok); this.moveText(s.e, t, s.tok); } return; } break;
+      case 'set': if (s.to.some(t => t.sym.edit && !t.rm) && s.e.k !== 'str') {
+        for (const t of s.to) if (t.sym.edit && !t.rm) this.editTo(t, s.e, t.rounded); else { this.scalar(t); this.assign(t, s.e, t.rounded); }
+        return;
+      } else if (s.e.k === 'str' || s.to.some(t => this.isText(t))) { for (const t of s.to) { if (s.e.k !== 'str') throw new CobolError(`${t.sym.name} is text, and this puts a number there.`, s.tok); this.moveText(s.e, t, s.tok); } return; } break;
       case 'move': for (const t of s.to) this.move(s.e, t, s.tok); return;
       case 'corr': if (s.op === 'MOVE') {
         for (const t of s.to) {
@@ -1479,14 +1718,100 @@ class Words extends Backend {
         const { unit, pin } = s;
         pin.forEach((x, i) => this.line(`${unit.pins[i]} = ${isFloat(x) ? this.toInt(this.ex(x, true)) : this.ex(x, false)};`));
         for (const [p, ref] of unit.copies ?? []) this.move(ref, { k: 'ref', sym: p, subs: [], tok: s.tok }, s.tok);
+        // What is known here is known where the callee starts: the facts every CALL of this copy has.
+        const here = this.known().map(({ sym, op, v }) => ({ sym, op, v }));
+        unit.entry = unit.entry ? unit.entry.filter(f => here.some(g => same(f, g))) : here;
         this.line(`call_${unit.prefix}();`);
+        this.forget();
         return;
       }
+      case 'if': {
+        const before = this.facts, { c, learnt } = this.settled(s.c);
+        this.line(c ? `if (${this.cond(c)}) {` : '{');
+        this.facts = [...before, ...learnt.map(f => this.remember(f))]; this.body(s.then); this.facts = before;
+        if (s.other && c) { this.line('} else {'); this.body(s.other); }
+        this.line('}');
+        return;
+      }
+      case 'evaluate': {
+        const before = this.facts;
+        for (const [i, a] of s.arms.entries()) {
+          const { c, learnt } = this.settled(a.c);
+          this.line(`${i ? '} else ' : ''}${c ? `if (${this.cond(c)}) ` : ''}{`);
+          this.facts = [...before, ...learnt.map(f => this.remember(f))]; this.body(a.body); this.facts = before;
+          if (!c) { this.line('}'); return; }
+        }
+        if (s.other) { this.line('} else {'); this.body(s.other); }
+        this.line('}');
+        return;
+      }
+      // A loop comes round again, so nothing known before it holds inside. What it writes is
+      // forgotten outside too.
+      case 'loop': { const before = this.facts; this.facts = []; super.st(s); this.facts = before; return; }
+      case 'call': super.st(s); this.forget(); return;
     }
     super.st(s);
   }
+
+  /* ---- tests already made
+   * Inside IF X > 0 AND X < 4, a test of X >= 0 is true. Direct3D 11's shader compiler crashes on some
+   * programs that make such a test again, as DRAW-TEXT does after Night Shift had tested the same bounds
+   * round its CALL, so cobgl doesn't make it: a test that the IFs round it settle is dropped. A fact is
+   * a number, unsubscripted, against a constant; it holds until something writes the number, and a
+   * loop, a PERFORM or a CALL forgets them all. */
+  fact(c) {
+    if (c.k !== 'rel') return null;
+    let a = unparen(c.a), b = unparen(c.b), op = c.op, v = this.constant(b);
+    if (v === null) { [a, b] = [b, a]; v = this.constant(b); op = { '<': '>', '>': '<', '<=': '>=', '>=': '<=' }[op] ?? op; }
+    if (v === null || a.k !== 'ref' || a.subs.length || a.rm) return null;
+    let sym = a.sym;
+    while (sym.alias) { if (sym.alias.subs.length) return null; sym = sym.alias.sym; }
+    if (sym.kids.length || sym.scale || sym.occurs || this.inBytes(a.sym) || this.inBytes(sym)) return null;
+    // A whole number is compared as a whole number only with a whole number.
+    if (sym.type === 'int') { if (!Number.isInteger(v) || isFloat(b)) return null; }
+    else if (sym.type === 'float') v = this.f32 ? Math.fround(v) : v;
+    else return null;
+    return { sym, op, v };
+  }
+  constant(e) {
+    e = unparen(e);
+    if (e.k === 'num' || e.k === 'const') return typeof e.v === 'number' && !e.fig ? e.v : null;
+    if (e.k === 'neg') { const v = this.constant(e.a); return v === null ? null : -v; }
+    if (e.k === 'fn' && e.f === 'LENGTH') { try { const n = Number(this.textFn(e)); return Number.isInteger(n) ? n : null; } catch { return null; } }
+    return null;
+  }
+  // Whether what is known makes f true.
+  implied(f) {
+    return this.known().some(g => {
+      if (g.sym !== f.sym) return false;
+      switch (f.op) {
+        case '>': return (g.op === '>' && g.v >= f.v) || ((g.op === '>=' || g.op === '==') && g.v > f.v);
+        case '>=': return ['>', '>=', '=='].includes(g.op) && g.v >= f.v;
+        case '<': return (g.op === '<' && g.v <= f.v) || ((g.op === '<=' || g.op === '==') && g.v < f.v);
+        case '<=': return ['<', '<=', '=='].includes(g.op) && g.v <= f.v;
+        case '==': return g.op === '==' && g.v === f.v;
+        case '!=': return (g.op === '!=' && g.v === f.v) || (g.op === '==' && g.v !== f.v)
+          || (g.op === '>' && g.v >= f.v) || (g.op === '>=' && g.v > f.v) || (g.op === '<' && g.v <= f.v) || (g.op === '<=' && g.v < f.v);
+      }
+      return false;
+    });
+  }
+  // A condition without the tests that are known to be true (null if that is all of them), and what it shows.
+  settled(c) {
+    if (!this.facts) return { c, learnt: [] };
+    const parts = [], flat = x => x.k === 'and' ? (flat(x.a), flat(x.b)) : parts.push(x);
+    flat(c);
+    const facts = parts.map(x => this.fact(x));
+    const keep = parts.filter((x, i) => !facts[i] || !this.implied(facts[i]));
+    return { c: keep.length ? keep.reduce((a, b) => ({ k: 'and', a, b })) : null, learnt: facts.filter(Boolean) };
+  }
+  remember(f) { const g = { ...f }; this.ever.push(g); return g; }
+  known() { return this.facts?.filter(f => !f.dead) ?? []; }
+  // Something wrote sym, or, with no sym, anything might have been written.
+  forget(sym) { if (!this.facts) return; for (const f of this.ever) if (!sym || f.sym === sym) f.dead = true; }
   move(e, t, tok) {
     const a = e.k === 'ref' ? e : null, group = t.sym.kids.length > 0;
+    if (t.sym.edit && !t.rm && !this.isText(e)) { if (a) this.scalar(a); return this.editTo(t, e); }
     if (this.isText(t)) return this.moveText(e, t, tok);
     if (!group) {
       if (this.isText(e)) throw new CobolError(`${t.sym.name} is a number, and this moves text to it.`, tok);
@@ -1501,14 +1826,20 @@ class Words extends Backend {
 
   /* ---- putting the output together */
   // A program as functions: one for each paragraph, and one that starts it as a CALL does.
+  // Callers are written first, so that a callee knows what every CALL of it has tested already,
+  // and put after their callees, which GLSL wants declared first.
   functions() {
-    this.out = [];
-    for (const { ps, head, order } of this.units) {
-      this.ps = ps; this.head = head;
+    const parts = [];
+    for (const { ps, head, order } of [...this.units].reverse()) {
+      this.ps = ps; this.head = head; this.out = [];
+      const again = order.some(p => p.body.some(function performs(s) { return (s.k === 'call' && s.name === head.first) || [s.then, s.other, s.body, ...(s.arms ?? []).map(a => a.body)].some(b => b?.some(performs)); }));
       for (const p of order) {
-        this.para = p.name;
+        this.para = p.name; this.ever = [];
+        this.facts = p.name === head.first && !again ? (ps.entry ?? []).map(f => this.remember(f)) : [];
         this.line(`${this.voidDecl} ${this.fnName(p.name)}() {`); this.body(p.body); this.line('}'); this.line('');
       }
+      this.facts = undefined;
+      parts.unshift(this.out);
       if (!ps.prefix) continue;
       this.line(`${this.voidDecl} call_${ps.prefix}() {`); this.depth++;
       const own = this.shared.get(head.name);
@@ -1516,8 +1847,9 @@ class Words extends Backend {
       this.line(`${this.fnName(head.first)}();`);
       this.depth--; this.line('}'); this.line('');
     }
-    const code = this.out; this.out = [];
-    return code;
+    ({ ps: this.ps, head: this.head } = this.units.at(-1));
+    this.out = [];
+    return parts.flat();
   }
   // Every 01 that has storage of its own, over all the programs.
   storage() {
@@ -1568,7 +1900,7 @@ const kind = l => l.type === 'float' ? l.usage : l.type === 'alnum' ? `X${l.byte
 const words = buf => Array.from(new Int32Array(buf.buffer, buf.byteOffset, buf.byteLength >> 2));
 
 class Glsl extends Words {
-  intDecl = 'int'; boolDecl = 'bool'; voidDecl = 'void';
+  intDecl = 'int'; boolDecl = 'bool'; voidDecl = 'void'; f32 = true;
   dialect(t) { return t; }
   toFloat(s) { return `float(${s})`; }
   toInt(s) { return `int(${s})`; }
@@ -1802,7 +2134,8 @@ class Js extends Words {
     // A float to a decimal: GnuCOBOL cuts the binary fraction exactly, so 2.9, which is 2.8999..., is 2.89.
     cob_fraw: 'function cob_fraw(x, m, s, r) { if (!(Math.abs(x) < 1e21)) return Math.trunc(x * m); const [a, b] = Math.abs(x).toFixed(100).split(\'.\'); let v = Number(a + b.slice(0, s)); if (r && b[s] >= \'5\') v++; return x < 0 ? -v : v; }',
     // What the page put in L, as the whole number a decimal item holds.
-    cob_scaled: `const cob_scaled = ${scaled.toString().replace(/^function scaled/, 'function')};` };
+    cob_scaled: `const cob_scaled = ${scaled.toString().replace(/^function scaled/, 'function')};`,
+    ...Object.fromEntries(Object.entries(WIDE).map(([k, v]) => [k, wideJs(v)])) };
   intFn(f) { return { ABS: 'Math.abs', MIN: 'Math.min', MAX: 'Math.max' }[f] ?? this.help(null, f); }
   toFloat(s) { return s; }
   toInt(s) { return `Math.trunc(${s})`; }
@@ -1881,13 +2214,19 @@ class Js extends Words {
 // convention (PROGRAM-ID LANGUAGE-TEST is the C function LANGUAGE__TEST), and
 // any other is a main program.
 
-const C_PRELUDE = `#include <stdint.h>
+const C_PRELUDE = `#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <stdint.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include <setjmp.h>
 #include <stdbool.h>
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 #ifdef __APPLE__
 #define COB_SYM(n) __asm__("_" n)
 #else
@@ -1941,6 +2280,44 @@ static inline long long cob_fraw(double x, double m, int s, int r) {
   return x < 0 ? -v : v;
 }
 static void cob_stop(void) { fflush(stdout); exit(0); }
+/* The first byte c at p or after it; the caller knows there is one. */
+static inline const unsigned char *cob_scan(const unsigned char *p, int c) {
+#ifdef __GLIBC__
+  return (const unsigned char *)rawmemchr(p, c);
+#else
+  while (*p != (unsigned char)c) p++;
+  return p;
+#endif
+}
+/* How many of the n bytes from p come before the first one that ends a scan: one of
+   c0..c3, or with neg one that is none of them; n when none does. Past the first two
+   bytes it looks at 16 at a time, in whole aligned blocks, which never cross a page. */
+static inline long long cob_span(const unsigned char *p, long long n, int neg, unsigned char c0, unsigned char c1, unsigned char c2, unsigned char c3) {
+  long long i = 0;
+  if (n <= 0) return 0;
+  for (; i < n && i < 2; i++) { unsigned char b = p[i]; if ((b == c0 || b == c1 || b == c2 || b == c3) != !!neg) return i; }
+  if (i >= n) return n;
+#ifdef __SSE2__
+  {
+    const __m128i v0 = _mm_set1_epi8((char)c0), v1 = _mm_set1_epi8((char)c1), v2 = _mm_set1_epi8((char)c2), v3 = _mm_set1_epi8((char)c3);
+    const unsigned char *a = (const unsigned char *)((uintptr_t)(p + i) & ~(uintptr_t)15);
+    long long at = (long long)(a - p);
+    unsigned skip = (unsigned)(i - at);
+    for (;;) {
+      __m128i x = _mm_load_si128((const __m128i *)(const void *)a);
+      unsigned m = (unsigned)_mm_movemask_epi8(_mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(x, v0), _mm_cmpeq_epi8(x, v1)), _mm_or_si128(_mm_cmpeq_epi8(x, v2), _mm_cmpeq_epi8(x, v3))));
+      if (neg) m ^= 0xffffu;
+      m &= 0xffffu << skip; skip = 0;
+      if (m) { long long r = at + __builtin_ctz(m); return r < n ? r : n; }
+      a += 16; at += 16;
+      if (at >= n) return n;
+    }
+  }
+#else
+  for (; i < n; i++) { unsigned char b = p[i]; if ((b == c0 || b == c1 || b == c2 || b == c3) != !!neg) return i; }
+  return n;
+#endif
+}
 typedef void (*cob_fn)(void);`;
 
 const cstr = v => '"' + [...v].map(ch => {
@@ -1950,7 +2327,7 @@ const cstr = v => '"' + [...v].map(ch => {
 
 class C extends Backend {
   intDecl = 'long long'; boolDecl = 'int';
-  limit = 9223372036854775807; room = 'a CPU\'s whole numbers hold 18';
+  limit = 9223372036854775807; wideLimit = null; room = 'a CPU\'s whole numbers hold 18';
   intFn(f) { return { ABS: 'llabs', MIN: 'cob_minll', MAX: 'cob_maxll' }[f] ?? f; }
   raw(r) { return `((long long)${this.load(r)})`; }
   toFloat(s) { return `((double)${s})`; }
@@ -2056,6 +2433,91 @@ class C extends Backend {
     const s = r.sym;
     if (r.rm || s.kids.length || s.type === 'alnum') throw new CobolError(`${r.rm ? `${s.name}(start:length)` : s.name} is text, not a number.`, r.tok);
     return `(*(${this.ctype(s)} *)${this.addr(r)})`;
+  }
+  // PERFORM UNTIL T(V:1) = C ADD 1 TO V END-PERFORM, a scan for a byte
+  // that the program knows is there (often one it put after the data), is
+  // a call of the C library, which looks at many bytes at a time. So is a
+  // scan for any of up to four bytes (T(V:1) = A OR T(V:1) = B ...), or past
+  // them (T(V:1) NOT = A AND T(V:1) NOT = B ...), with or without a limit
+  // (V > N OR ..., V >= N OR ...), as cob_span.
+  loop(s) {
+    const scan = this.scan(s);
+    if (!scan) return super.loop(s);
+    const n = this.tmp = (this.tmp ?? 0) + 1, v = scan.v;
+    this.line(`{ const unsigned char *cob_p${n} = ${scan.at};`);
+    if (scan.one) {
+      this.line(`  ${v} = ((long long)${v}) + (cob_scan(cob_p${n}, ${scan.set[0]}) - cob_p${n}); }`);
+      return;
+    }
+    const lim = scan.bound ? `${scan.bound} - ((long long)${v})` : '9223372036854775807LL';
+    const c = [0, 1, 2, 3].map(i => scan.set[i] ?? scan.set[0]);
+    this.line(`  ${v} = ((long long)${v}) + cob_span(cob_p${n}, ${lim}, ${scan.neg ? 1 : 0}, ${c.join(', ')}); }`);
+  }
+  scan(s) {
+    if (s.times || s.v || s.after || s.body.length !== 1) return null;
+    const b = s.body[0], c = s.until, one = e => e && e.k === 'num' && e.int && e.v === 1 && !e.fig;
+    if (b.k !== 'acc' || b.op !== '+' || b.to.length !== 1 || b.to[0].rounded || !one(b.e)) return null;
+    const t0 = b.to[0], v = t0.sym, root = rootOf(v);
+    if (t0.subs.length || t0.rm || v.kids.length || v.type !== 'int' || v.scale || ![1, 2, 4, 8].includes(v.size)) return null;
+    if (root.section === 'LINKAGE' || !root.base) return null;
+    for (let a = v; a; a = a.parent) if (a.occurs) return null;
+    if (!c || !['rel', 'or', 'and'].includes(c.k)) return null;
+    const isV = e => e && e.k === 'ref' && e.sym === v && !e.subs.length && !e.rm;
+    const mentions = e => { const w = x => !!x && typeof x === 'object' && (Array.isArray(x) ? x.some(w) : x.k === 'ref' && x.sym === v ? true : Object.entries(x).some(([key, y]) => key !== 'tok' && key !== 'sym' && key !== 'c' && w(y))); return w(e); };
+    // What the loop reads, besides V itself, must lie outside V's record, so that stepping V changes nothing else.
+    const refs = [];
+    const see = e => {
+      if (!e || typeof e !== 'object') return;
+      if (Array.isArray(e)) return e.forEach(see);
+      if (e.k === 'ref' && e.sym) { if (!isV(e)) refs.push(e); see(e.subs); if (e.rm) { see(e.rm.start); see(e.rm.len); } return; }
+      for (const [key, x] of Object.entries(e)) if (key !== 'tok' && key !== 'sym' && key !== 'c') see(x);
+    };
+    see(c);
+    const [lo, hi] = [root.off, root.off + root.span];
+    for (const r of refs) {
+      const q = rootOf(r.sym);
+      if (r.sym === v || q.section === 'LINKAGE' || !q.base) return null;
+      if (q.base === root.base && q.off < hi && lo < q.off + q.span) return null;
+    }
+    // T(V:1) compared with one byte: where T(V:1) is, and the byte
+    const byteOf = r => {
+      for (const [t, ch] of [[r.a, r.b], [r.b, r.a]]) {
+        if (!t || t.k !== 'ref' || !t.rm || !isV(t.rm.start) || !one(t.rm.len)) continue;
+        if (t.sym.type !== 'alnum' && !t.sym.kids.length) continue;
+        if (mentions(t.subs) || mentions(ch)) continue;
+        this.tok = s.tok;
+        const x = this.text(ch, 'In this comparison');
+        const byte = x.fig ?? (x.cn === 1 ? (x.byte ?? `${x.p}[0]`) : null);
+        if (byte === null) continue;
+        return { at: this.addr(t), byte };
+      }
+      return null;
+    };
+    const flat = (e, k) => e.k === k ? [...flat(e.a, k), ...flat(e.b, k)] : [e];
+    const whole = e => e && !mentions(e) && (e.k === 'num' ? e.int && !e.fig : e.k === 'ref' && e.sym.type === 'int' && !e.sym.scale && !e.rm && !e.sym.kids.length);
+    let bound = null, eq = [], neg = null;
+    for (const t of flat(c, 'or')) {
+      if (t.k === 'rel' && (t.op === '>' || t.op === '>=') && isV(t.a) && whole(t.b)) {
+        if (bound) return null;
+        bound = t.op === '>' ? `(${this.ex(t.b)} + 1)` : `(${this.ex(t.b)})`;
+        continue;
+      }
+      if (t.k === 'rel' && t.op === '==') { const x = byteOf(t); if (!x) return null; eq.push(x); continue; }
+      if (t.k === 'rel' && t.op === '!=' || t.k === 'and') {
+        if (neg) return null;
+        neg = [];
+        for (const p of flat(t, 'and')) {
+          if (p.k !== 'rel' || p.op !== '!=') return null;
+          const x = byteOf(p); if (!x) return null; neg.push(x);
+        }
+        continue;
+      }
+      return null;
+    }
+    if (neg && eq.length) return null;
+    const set = neg ?? eq;
+    if (!set.length || set.length > 4 || set.some(x => x.at !== set[0].at)) return null;
+    return { at: set[0].at, set: set.map(x => x.byte), neg: !!neg, bound, one: !neg && !bound && set.length === 1, v: this.load(t0) };
   }
   ex(e, want) {
     if (e.k === 'ref') {

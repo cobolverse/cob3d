@@ -13,8 +13,13 @@ import { WIDE, meshBook, rangeBook, mapsBook, materialBook, mapName, MAPS } from
 import { FX_PROGRAMS, FX_BOOKS, PICTURE, FEELING, filmPasses, filmedBook } from './fx.js';
 export { loadGLTF, parseGLTF, decodeTextures } from './gltf.js';
 export * from './fx.js';
+import { createPointing } from './pointing.js';
+export { createControls } from './controls.js';
+export { createInput } from '../vendor/cobgl/src/input.js';
+export { createLoop } from '../vendor/cobgl/src/clock.js';
+export { createOverlay, createFont, loadPicture } from '../vendor/cobgl/src/overlay.js';
 
-export const PROGRAMS = ['SCENE', 'MESH', 'LIT', 'SKY', 'GROUND', 'COBBLES'];
+export const PROGRAMS = ['SCENE', 'MESH', 'LIT', 'SKY', 'GROUND', 'COBBLES', 'PIN', 'PICK'];
 export const BOOKS = ['SCENE', 'GPU', 'LIGHTS', 'SURFACE', 'SHADING', 'LIGHTING', 'SAMPLE', 'MIPS', 'TEXELS', 'AMBIENT'];
 const MAX_NODES = 64, MAX_LIGHTS = 4;
 
@@ -134,8 +139,11 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
     });
   }
 
-  /** The camera: any of yaw and pitch (degrees), distance, lookAt, fov, drift (degrees a second), ease. `now` skips the easing. */
-  function camera({ yaw, pitch, distance, lookAt, fov, drift, ease, near, far, now = false } = {}) {
+  /** The camera: any of yaw and pitch (degrees), distance, lookAt, fov, drift (degrees a second), ease. `now` skips the easing.
+   *  With `at`, it stands there and looks along yaw and pitch, instead of circling lookAt; `free: false` or a lookAt puts it back. */
+  function camera({ yaw, pitch, distance, lookAt, at, free, fov, drift, ease, near, far, now = false } = {}) {
+    if (free !== undefined || at || lookAt) L.CAMERA_KIND = free ?? !!at ? 1 : 0;
+    if (at) [L.WANT_AT_X, L.WANT_AT_Y, L.WANT_AT_Z] = at;
     if (yaw !== undefined) L.WANT_YAW = yaw;
     if (pitch !== undefined) L.WANT_PITCH = pitch;
     if (distance !== undefined) L.WANT_DISTANCE = distance;
@@ -145,7 +153,7 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
     if (ease !== undefined) L.CAMERA_EASE = ease;
     if (near !== undefined) L.CAMERA_NEAR = near;
     if (far !== undefined) L.CAMERA_FAR = far;
-    if (now) { L.CAMERA_YAW = L.WANT_YAW; L.CAMERA_PITCH = L.WANT_PITCH; L.CAMERA_DISTANCE = L.WANT_DISTANCE; }
+    if (now) { L.CAMERA_YAW = L.WANT_YAW; L.CAMERA_PITCH = L.WANT_PITCH; L.CAMERA_DISTANCE = L.WANT_DISTANCE; L.CAMERA_AT_X = L.WANT_AT_X; L.CAMERA_AT_Y = L.WANT_AT_Y; L.CAMERA_AT_Z = L.WANT_AT_Z; }
     return { yaw: L.WANT_YAW, pitch: L.WANT_PITCH, distance: L.WANT_DISTANCE };
   }
 
@@ -238,8 +246,10 @@ export function createCore(sources, { ground = true, sky = true, aspect = () => 
     };
   }
 
+  const { pin, pick } = createPointing(sources, L);
+
   return {
-    L, RUN, show, list, values, camera, node, setNodes, setLights, books, film: filmed,
+    L, RUN, show, list, values, camera, node, setNodes, setLights, books, film: filmed, pin, pick,
     get tables() { return tables; }, get bounds() { return bounds; }, get model() { return model; },
     get counts() { return { triangles: model?.triangleCount ?? 0, vertices: model?.vertexCount ?? 0, materials: model?.materials.length ?? 0 }; },
   };
@@ -255,6 +265,9 @@ export async function createEngine(canvas, { sources, size = null, pixelRatio, g
   const aspect = () => { const [w, h] = stage.size; return w > 0 && h > 0 ? w / h : canvas.clientWidth / Math.max(1, canvas.clientHeight); };
   const core = createCore(sources, { ground, sky, aspect, indexed, blend, film });
   const start = performance.now();
+  // The canvas in CSS pixels, which is what a pointer and the overlay count in.
+  const css = () => (canvas.clientWidth && canvas.clientHeight ? [canvas.clientWidth, canvas.clientHeight] : stage.size);
+  let ready = null;
   return {
     ...core, stage, gl: stage.gl, sources,
     get bounds() { return core.bounds; }, get model() { return core.model; }, get counts() { return core.counts; }, get dials() { return stage.dials; },
@@ -266,7 +279,22 @@ export async function createEngine(canvas, { sources, size = null, pixelRatio, g
       return r;
     },
     /** Draw a frame at `seconds` on the clock. `more` is the page's own values for the frame, such as a cast's or glows'. */
-    frame(seconds = (performance.now() - start) / 1000, more = null) { stage.frame(more ? { ...core.values(seconds), ...more } : core.values(seconds)); },
+    frame(seconds = (performance.now() - start) / 1000, more = null) { this.begin(seconds); this.end(more); },
+    /** The same in two halves, for a page that draws over the scene. begin() moves the camera and the nodes, so that pin() and
+     *  pick() are about the frame that end(more) then draws, and not the one before. */
+    begin(seconds = (performance.now() - start) / 1000) { ready = core.values(seconds); },
+    end(more = null) {
+      if (!ready) throw new Error('engine.end() needs an engine.begin() before it.');
+      const values = more ? { ...ready, ...more } : ready;
+      ready = null; stage.frame(values);
+    },
+    /** The canvas, in CSS pixels. */
+    get size() { return css(); },
+    /** Where a point of the world is on the canvas, in CSS pixels from its top left: { x, y, deep, ahead, inside }. */
+    pin(point) { return core.pin(point, css()); },
+    /** What of `cast` is at x, y on the canvas, in CSS pixels: { id, block, at, distance, point }, or null. `slack` is how many
+     *  pixels off it may be when nothing is right there, for fingers and small things. */
+    pick(cast, x, y, options) { return core.pick(cast, x, y, css(), options); },
   };
 }
 

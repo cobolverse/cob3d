@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync, mkdtempSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compile } from '../vendor/cobgl/src/cobgl.js';
@@ -51,6 +51,13 @@ test('every line of the effects\' COBOL fits in columns 8 to 72', () => {
   }
   for (const [name, book] of Object.entries({ glows: glowTableBook(2048), cast: castBook(8), plates: platesBook(), shapes: noShadows().SHADOW, sun: createShadows().books().SUNPIC }))
     book.split('\n').forEach((l, i) => assert.ok(l.length <= 72, `${name} book line ${i + 1} is ${l.length} columns`));
+});
+
+test('the star system\'s own COBOL fits in columns 8 to 72', () => {
+  for (const name of ['STARFIELD', 'PLANET']) readFileSync(new URL(`../demo/cob/${name}.cob`, import.meta.url), 'utf8').split('\n').forEach((l, i) => {
+    assert.ok(l.length <= 72, `${name} line ${i + 1} is ${l.length} columns`);
+    if (l.trim()) assert.ok(/^ {6}[ *]/.test(l), `${name} line ${i + 1} starts in the wrong column`);
+  });
 });
 
 test('every pass of the effects compiles to GLSL, and to JavaScript, and glslangValidator agrees', async () => {

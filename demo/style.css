@@ -49,3 +49,8 @@ pre .c { color: #8f887d; } pre .k { color: #ffd166; } pre .n { color: #8fd0ff; }
   .lead { font-size: .95rem; }
   .meter { min-width: 0; width: 100%; }
 }
+h1.modest { font-size: clamp(1.6rem, 3.6vw, 2.6rem); }
+.bottom { pointer-events: none; } .bottom a, .bottom button, .bottom .meter { pointer-events: auto; }
+.links.plain a:first-child { background: #ffffff14; color: var(--fg); border-color: var(--line); }
+@media (pointer: coarse), (max-width: 700px) { .desk-only { display: none; } }
+.keys { margin: 0; flex: 1 1 20rem; font-size: .9rem; color: var(--dim); }
