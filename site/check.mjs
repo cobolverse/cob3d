@@ -32,10 +32,17 @@ const notes = [];
 let failed = 0;
 
 // A screenshot, small, into the log too, for anyone who can read the log and not the artifacts.
+// A page whose loop can rest does so meanwhile, with the frames it asked for drawn: queued on a slow software GPU,
+// they can leave Chrome no turn to take the picture.
 async function show(page, name) {
+  const rested = await page.evaluate(() => {
+    const loop = (window.system ?? window.stockroom)?.loop; if (!loop?.running) return false;
+    loop.stop(); window.cob3d.stage.read(); return true;
+  });
   await page.screenshot({ path: join(SHOTS, `${name}.png`) });
-  if (!process.env.LOG_SHOTS) return;
-  const jpeg = await page.screenshot({ type: 'jpeg', quality: 55, scale: 'css' });
+  const jpeg = process.env.LOG_SHOTS && await page.screenshot({ type: 'jpeg', quality: 55, scale: 'css' });
+  if (rested) await page.evaluate(() => (window.system ?? window.stockroom).loop.start());
+  if (!jpeg) return;
   console.log(`::group::${name}.jpg`); console.log(`SHOT ${name} ${jpeg.toString('base64')}`); console.log('::endgroup::');
 }
 
