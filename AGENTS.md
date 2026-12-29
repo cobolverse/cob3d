@@ -30,7 +30,8 @@ sh site/build.sh _site && node site/check.mjs _site    # Chrome: every page, and
 node bench/ci.mjs _site                    # after a change to a shader or to the stage
 ```
 
-CI runs all three, and the site through Direct3D 11 on Windows, which refuses GLSL that SwiftShader takes.
+CI runs all three, and the site through Direct3D 11 on Windows, which refuses GLSL that SwiftShader takes. A bench scene
+slower than the baseline is measured again on another runner, and fails if it is slow there too.
 
 ## Rules
 
