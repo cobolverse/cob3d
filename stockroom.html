@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23ffb35c%22/%3E%3C/svg%3E">
+<title>A stockroom of 12,288 cartons, in COBOL</title>
+<meta name="description" content="A COBOL program stacks 12,288 printed cartons. Click one and it turns to glass, or ask for an item and look through all the others. Drawn by cob3d.">
+<link rel="stylesheet" href="demo/style.css">
+<style>.top { background: radial-gradient(closest-side, #050506e0, #050506b0 70%, transparent); } .top .said { color: #d6cfc2; }</style>
+</head>
+<body>
+<main class="stage">
+  <canvas id="view" aria-label="A stockroom with eight long racks of cartons, each with a printed label. Keys 1 to 8 ask for an item, Escape lets go."></canvas>
+  <header class="top">
+    <h1 class="modest">The stockroom</h1>
+    <p class="lead">One COBOL program stacks 12,288 cartons and another prints their labels. Click one to see what is in it, or ask for an item and look through all the rest.</p>
+    <p id="said" class="said" role="status">Loading the COBOL…</p>
+  </header>
+  <footer class="bottom">
+    <p class="keys">Drag to turn, scroll or pinch to come closer.</p>
+    <div class="links plain">
+      <a href="index.html">The lantern</a>
+      <a href="effects.html">The effects</a>
+      <a href="system.html">A star system</a>
+      <a href="https://github.com/cobolverse/cob3d#crowds-letters-and-glass">How it works</a>
+    </div>
+  </footer>
+</main>
+<script type="module" src="demo/stockroom-app.js"></script>
+</body>
+</html>

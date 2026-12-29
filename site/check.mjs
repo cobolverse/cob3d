@@ -3,7 +3,7 @@
 // graphics card, and fails on any script error, failed request or failed step.
 // It also draws one frame on the GPU and the same frame with the reference
 // renderer (the same COBOL, compiled to JavaScript), and holds one to the other.
-// SHOTS=dir keeps screenshots, and race.json, the race against three.js. ANGLE=d3d11-warp draws
+// ONLY=regexp visits only the pages whose name it matches. SHOTS=dir keeps screenshots, and race.json, the race against three.js. ANGLE=d3d11-warp draws
 // through ANGLE's Direct3D 11 backend instead (Windows only), MUST_BE=text fails unless the
 // renderer's name has it, and CHROME=path uses that Chrome.
 import { createServer } from 'node:http';
@@ -40,6 +40,7 @@ async function show(page, name) {
 }
 
 async function visit(name, viewport, path, steps) {
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   const page = await browser.newPage({ viewport }), problems = [];
   page.on('pageerror', e => problems.push(`script error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); else if (process.env.VERBOSE) console.log(`  [${name}] ${m.text()}`); });
@@ -217,6 +218,76 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['pho
     notes.push(`the star system on a ${name}: the sun and a planet picked, the panel kept its press, and W flew.`);
   });
 }
+
+for (const [name, viewport] of [['desktop', { width: 1280, height: 800 }], ['phone', { width: 390, height: 844 }]]) {
+  await visit(`the stockroom on a ${name}`, viewport, 'stockroom.html', async page => {
+    await loaded(page);
+    const wait = slow ? 120_000 : 40_000, until = (f, a) => page.waitForFunction(f, a, { timeout: wait });
+    const click = async ([x, y]) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); };
+    const region = id => page.evaluate(id => { const { ink } = window.stockroom, [w, h] = window.cob3d.size; for (let y = 4; y < h; y += 6) for (let x = 4; x < w; x += 6) if (ink.at(x, y) === id) return [x + 5, y + 5]; return null; }, id);
+    await until(() => window.stockroom.ink.at(1, 1) === null && window.stockroom.room.total === 12288);
+    // A carton in the open, found by asking for every spot; the page is asked for the same one by a click.
+    await page.evaluate(() => { window.cob3d.L.CAMERA_DRIFT = 0; }); await page.waitForTimeout(slow ? 3000 : 800);
+    await show(page, `stockroom-${name}`);
+    const spot = await page.evaluate(() => {
+      const { room, ink } = window.stockroom, e = window.cob3d, [w, h] = e.size;
+      for (let y = h * 0.45; y < h * 0.9; y += 7) for (let x = w * 0.3; x < w * 0.9; x += 7) {
+        if (ink.at(x, y) !== null) continue;
+        const rows = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]].map(([a, b]) => { const p = e.pick([room.steel, room.cartons], x + a, y + b); return p?.of === room.cartons ? p.row : -1; });
+        if (rows[0] >= 0 && rows.every(r => r === rows[0])) return { x, y, row: rows[0] };
+      }
+      return null;
+    });
+    assert.ok(spot, 'no carton in the open');
+    await click([spot.x, spot.y]);
+    await until(row => window.stockroom.chosen === row, spot.row);
+    await until(() => window.stockroom.out > 0.98);
+    await page.waitForTimeout(slow ? 6000 : 2500);
+    await show(page, `stockroom-${name}-glass`);
+    // An item, by its button: every other carton turns clear, in one draw sorted by COBOL.
+    await click(await region('WANT 4'));
+    await until(() => window.stockroom.wanted === 4 && window.stockroom.chosen === null && window.stockroom.clear > 0.9);
+    await page.waitForTimeout(slow ? 6000 : 2500);
+    await show(page, `stockroom-${name}-found`);
+    const look = await page.evaluate(() => {
+      const s = window.stockroom, e = window.cob3d, px1 = new Uint8Array(4); s.loop.stop();
+      const time = f => { const t = performance.now(); f(); e.gl.readPixels(0, 0, 1, 1, e.gl.RGBA, e.gl.UNSIGNED_BYTE, px1); return performance.now() - t; };
+      let c = 50; const ms = Math.min(...[0, 1, 2].map(() => time(() => s.draw({ seconds: c++, step: 0 }))));
+      const px = e.stage.read(), n = px.length / 4; let sum = 0; for (let i = 0; i < n; i++) sum += px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2];
+      const t = performance.now(); for (let i = 0; i < 20; i++) e.pick(s.room.cartons, 200 + i, 300); const picked = (performance.now() - t) / 20;
+      return { mean: sum / n / 3, error: e.gl.getError(), ms, picked, said: document.getElementById('said').textContent };
+    });
+    notes.push(`the stockroom on a ${name}: ${look.said} ${look.ms.toFixed(0)} ms a frame, ${look.picked.toFixed(2)} ms to ask 12,288 cartons what the pointer is on.`);
+    assert.match(look.said, /^Vacuum tubes: [\d,]+ pieces in [\d,]+ cartons\.$/);
+    assert.equal(look.error, 0);
+    assert.ok(look.mean > 0.02 && look.mean < 0.7, `the picture's mean brightness is ${look.mean}`);
+  });
+}
+
+await visit('the GPU draws the stockroom as the reference renderer does', { width: 800, height: 600 }, 'stockroom.html?still', async page => {
+  await loaded(page);
+  const got = await page.evaluate(async () => {
+    const { createEngine, createCore, createFont, loadSources } = await import('./src/cob3d.js'), { draw } = await import('./test/reference.mjs'), { createStockroom, loadStockroom } = await import('./demo/stockroom.js');
+    const sources = await loadSources(new URL('./cobol/', location.href)), own = await loadStockroom(new URL('./demo/cob/', location.href)), w = 128, h = 72, out = {};
+    const font = createFont({ family: 'Mono, monospace', weight: 700, em: 40 }), canvas = document.createElement('canvas');
+    // A carton out and clear with its goods in it, then an item found among clear ones; then near, to read what is printed.
+    for (const [name, look, state] of [['glass', { lookAt: [0, 2, 2], distance: 9, yaw: 25, pitch: 18 }, { chosen: 293, out: 1 }], ['found', { lookAt: [0, 2, 0], distance: 13, yaw: 30, pitch: 22 }, { wanted: 2, clear: 0.9 }], ['label', { lookAt: [0.5, 2.3, 3.4], distance: 2.2, yaw: 10, pitch: 5 }, {}]]) {
+      const make = c => { c.camera({ ...look, fov: 42, near: 0.1, far: 300, drift: 0, now: true }); const room = createStockroom(c, sources, own, font, { racks: 2, bays: 16 }); room.light(); return room; };
+      const engine = window.gpu ??= await createEngine(canvas, { sources, size: [w, h], ground: false, sky: false, direct: false }), a = make(engine), more = a.frame(0, state);
+      engine.build(a.passes()); engine.frame(1, more);
+      const gpu = engine.stage.read(), core = createCore(sources, { aspect: () => w / h, ground: false, sky: false }), b = make(core);
+      const cpu = draw(core, sources, { width: w, height: h, seconds: 1, extra: b.passes(), more: b.frame(0, state) });
+      const diffs = []; let lit = 0; for (let i = 0; i < w * h; i++) { diffs.push(Math.max(...[0, 1, 2].map(c => Math.abs(Math.min(1, gpu[i * 4 + c]) - Math.min(1, cpu[i * 4 + c]))))); if (cpu[i * 4] > 0.05) lit++; }
+      diffs.sort((x, y) => x - y);
+      out[name] = { mean: diffs.reduce((x, y) => x + y, 0) / diffs.length, p95: diffs[Math.floor(diffs.length * 0.95)], worst: diffs.at(-1), lit: lit / diffs.length };
+    }
+    return out;
+  });
+  for (const [name, d] of Object.entries(got)) {
+    notes.push(`GPU against the reference renderer, the stockroom (${name}), 128 by 72: mean difference ${d.mean.toFixed(4)}, 95% within ${d.p95.toFixed(4)}, worst ${d.worst.toFixed(3)}.`);
+    assert.ok(d.mean < 0.02 && d.p95 < 0.06 && d.lit > 0.2, `${name}: ${JSON.stringify(d)}`);
+  }
+});
 
 await visit('three.js draws the same scene', { width: 1280, height: 800 }, 'three.html', async page => {
   await page.waitForFunction(() => /three\.js r\d+/.test(document.getElementById('said').textContent) || document.querySelector('#said.bad'), null, { timeout: 120_000 });

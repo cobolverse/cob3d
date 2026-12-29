@@ -62,7 +62,8 @@ at the end. `COBBLES.cob` is one.
 
 It reads glTF 2.0 (`.glb`, or `.gltf` with its textures in the file), triangles only, one set of texture
 coordinates, and the metal-roughness material with its base colour, metal-roughness, normal and emissive textures. It
-doesn't yet do skins, morph targets, animations from the file, a separate occlusion texture, transparency or shadows.
+doesn't yet do skins, morph targets, animations from the file, a separate occlusion texture, or a model's own
+transparency or shadows. (Casts and crowds, below, have both.)
 
 ## Effects
 
@@ -86,7 +87,6 @@ import { createEngine, createCast, createGlows, createParticles, createShadows, 
 const engine = await createEngine(canvas, { film: true, ground: false });
 const cast = createCast({ 1: crate }, [{ name: 'CRATES', shape: 1, cap: 64, caster: true }]);
 const glows = createGlows({ room: 2048 }), sparks = createParticles({ room: 512 }), sun = createShadows();
-engine.stage.hold(cast.held());
 engine.build([...cast.passes(engine.sources, { shadows: sun }), glows.pass(engine.sources)]);
 requestAnimationFrame(function tick(ms) {
   const t = ms / 1000;
@@ -106,9 +106,10 @@ requestAnimationFrame(function tick(ms) {
 | `film` | `true`, or `{ size }`: everything is drawn to `PLATE`, far brighter than white if it likes, and the film develops it onto the screen. LIT and COBBLES leave the film to it; SKY's colours are handed to it as what will develop to them. A pass with `after: true` comes after the film. The page sets `HURT`, `FLASH` and `FADE` in `frame`'s values |
 | `createGlows({ room })` | `add(kind, at, size, ink, power, { way, long, life, own, flat })`, a row each, until `room`; `clear()`; `values()`; `pass(sources, { pixel })`, with `pixel` a FLARE of the page's own |
 | `createParticles({ room, gravity, drag })` | `emit({ at, v, life, size, grow, ink, power, kind, weight, drag })`; `step(dt)`; `draw(glows)`. When it is full, a new one takes the oldest's place |
-| `createCast(shapes, blocks)` | `shapes` is `{ [number]: [[a, b, c, paint, shade], ...] }`, numbers from 1; `blocks` is `[{ name, shape, cap, caster }]`, shape 0 for a block of any shape. `put(block, at, { turn, size, tint, flash, glow, age, own, shape })`; `clear()`; `values()`; `held()`; `passes(sources, { pixel, shadows })`. When a frame put more in a block than it had room for, `grow()` lays them out again and says so: build again |
+| `createCast(shapes, blocks, { forms })` | `shapes` is `{ [number]: [[a, b, c, paint, shade], ...] }`, numbers from 1; `blocks` is `[{ name, shape, cap, caster }]`, shape 0 for a block of any shape. `put(block, at, { turn, size, tint, flash, glow, age, own, shape })`; `clear()`; `values()`; `held()`; `passes(sources, { pixel, shadows })`. When a frame put more in a block than it had room for, `grow()` lays them out again and says so: build again |
+| `createCast(…, { forms: true })` | then `put` takes `stretch: [x, y, z]`, how far each way of the shape is pulled out, and `clear`, how much can be seen through it, from 0 to 1. See [crowds, letters and glass](#crowds-letters-and-glass) |
 | `createShadows({ scale, deep })` | `values({ centre, toward, reach, aspect })`: the sun's box round `centre`, looking down the light from `toward`. The first light is the sun that casts them |
-| `turns` | quaternions: `about(axis, radians)`, `of(yaw, pitch, roll)`, `then(a, b)`, `apply(q, way)` |
+| `turns` | quaternions: `about(axis, radians)`, `of(yaw, pitch, roll)`, `facing(way, up)`, which turns what faced z to face `way`, `then(a, b)`, `apply(q, way)` |
 
 A page that wants more writes its own pixel program and `COPY`s the paragraphs: a FINISH of its own `COPY`s `FILMWS`
 and `FILM`, and does more between `TAKE-THE-PLATE` and `DEVELOP`, as Star Cob's slowed time and slipping lines would;
@@ -134,7 +135,7 @@ const engine = await createEngine(canvas, { film: true, ground: false });
 const cast = createCast({ 1: ball }, [{ name: 'PLANETS', shape: 1, cap: 8 }]);
 const input = createInput(canvas), controls = createControls(engine, { kind: 'orbit' });
 const ink = createOverlay({ fonts: { BODY: createFont({ family: 'sans-serif' }) } });
-engine.stage.hold({ ...cast.held(), ...ink.held() });
+engine.stage.hold(ink.held());
 engine.build([...cast.passes(engine.sources), ink.pass()]);      // the overlay comes last, after the film
 
 createLoop(({ seconds, step }) => {
@@ -154,13 +155,62 @@ createLoop(({ seconds, step }) => {
 |---|---|
 | `engine.begin(seconds)`, `engine.end(values)` | the two halves of `frame`. Between them the camera is where it will be drawn from, so names don't trail behind what they name |
 | `engine.pin([x, y, z])` | where that is on the canvas, in CSS pixels: `{ x, y, deep, inside }` |
-| `engine.pick(cast, x, y, { slack })` | what is there, nearest first: the `id` it was `put` with, and where the line met it. `slack` is how many pixels off still counts, for small things and for fingers |
+| `engine.pick(cast, x, y, { slack, through })` | what is there, nearest first: the `id` it was `put` with, which cast it is `of`, and where the line met it. `cast` can be a crowd, or a list of casts and crowds. `slack` is how many pixels off still counts, for small things and for fingers. With `through`, what can be seen through isn't there |
 | `createControls(engine, { kind })` | `'orbit'`, `'fly'` or `'walk'`; `step(now, dt, { over })` each frame, and `become(kind)` |
 | `createInput`, `createLoop`, `createOverlay`, `createFont`, `loadPicture` | cobgl's own: [input, time and an overlay](https://github.com/cobolverse/cobgl#input-time-and-an-overlay) |
 
-`pick` tests triangles on the CPU and knows the cast only, not the nodes of a glTF model. It reads no pixels back from
+`pick` tests triangles on the CPU and knows casts and crowds, not the nodes of a glTF model. It reads no pixels back from
 the GPU, so it doesn't make the frame wait. [`test/pointing.test.mjs`](test/pointing.test.mjs) holds both programs to
 plain JavaScript and to what the reference renderer drew.
+
+## Crowds, letters and glass
+
+[The stockroom](https://cobolverse.github.io/cob3d/stockroom.html) has 12,288 cartons with a number printed on each.
+Click one and it slides off its shelf and turns to glass. Ask for an item, and every carton without it turns clear.
+
+![A carton of glass with nine green blocks of core memory in it, in front of shelves of brown cartons with numbered labels](docs/stockroom.jpg)
+
+A cast is put on the stage anew each frame. **A crowd** stands there: its rows are a table that the page or a COBOL
+program fills, and it stays on the graphics card until it changes.
+
+```js
+import { createEngine, createCrowd, createFont, createLetters, createPrint, turns } from './cob3d/src/cob3d.js';
+
+const crowd = createCrowd({ 1: carton }, { room: 20000, shape: 1, forms: true });
+const stack = crowd.program(source, { file: 'STOCK.cob' });      // COPYs CAST and MOVEs to PLACE-X(R, K) and the rest
+stack({ RACKS: 8, BAYS: 128 });                                   // runs it, and the crowd is what it wrote
+
+const letters = createLetters(em => createFont({ family: 'monospace', weight: 700, em }));
+const signs = createPrint(letters, { room: 1000 });
+signs.write('AISLE 7', [0, 6, 0], { size: 0.5, glow: 0.5, align: 'middle', turn: turns.facing([1, 0, 0]) });
+
+engine.build([...crowd.passes(engine.sources), ...signs.passes(engine.sources)]);
+// Later, when something happens to row 300:
+crowd.set(300, { clear: 0.8, stretch: [1, 2, 1] });
+const hit = engine.pick(crowd, x, y);                             // { row, at, distance, point }
+```
+
+| | COBOL | JavaScript |
+|---|---|---|
+| A crowd: thousands of rows of `CAST`, kept on the GPU until they change | [`CRAFT`](cobol/CRAFT.cob) draws it, as it does the cast | `createCrowd(shapes, { room, shape, forms, caster, name })` |
+| What can be seen through, painted from the back to the front, inside before outside | [`ORDER`](cobol/ORDER.cob) sorts it for the eye of each frame, [`SOLID`](cobol/SOLID.cob) is clear where the actor is | `clear` in a cast or a crowd with `forms: true`, which has its own `createOrder(owner)` for the sorting |
+| Words that stand in the world, lit as what they stand on, or glowing | [`INSCRIBE`](cobol/INSCRIBE.cob), [`INK`](cobol/INK.cob) | `createLetters(font)`, `createPrint(letters, { room })` |
+| Letters printed by a material, such as a number that is the row's own | [`LETTERING`](cobol/LETTERING.cpy), with [`PRINTWS`](cobol/PRINTWS.cpy) | `passes(sources, { pixel, books: letters.books(), values: letters.held() })` |
+
+| | |
+|---|---|
+| `crowd.places`, `.turns`, `.paints`, `.mores`, `.forms` | the tables, four numbers to a row, in `CAST`'s order. Change them, then `crowd.touch('paints')`, or `touch()` for them all: they go to the GPU before the next frame, and only then |
+| `crowd.set(row, { at, size, turn, tint, flash, glow, age, own, shape, stretch, clear })` | one row, and only what is named |
+| `crowd.count` | how many rows are drawn and picked |
+| `crowd.program(source, { file, books, writes })` | a COBOL program for the CPU that `COPY`s `CAST` and has the tables it changes in its `PROCEDURE DIVISION USING`. Returns a function that takes values by COBOL name, runs it and returns its `LINKAGE SECTION`. An `ACTOR-TOTAL` in it is `crowd.count` |
+| `crowd.passes(sources, { pixel, file, books, values, shadows })` | its passes. They carry its tables, so `frame` needs no values for them |
+| `print.write(text, at, { size, ink, glow, clear, turn, align, leading })` | a line, or several with `\n`. It reads along x and faces z until `turn` turns it. `print.clear()` takes them all away, and `letters.measure(text, size)` says how wide a line is |
+
+A material that is to be seen through has an `OUT-A` in its `COLOR-OUT`, and finds how clear the actor is in `SF-CLEAR`
+of `HANDED`. [`CARTON.cob`](demo/cob/CARTON.cob) is one, and prints its own label. What is clear is sorted by where its
+middle is, within one cast or crowd: two that pass through each other, or a clear cast among a clear crowd, can come
+out in the wrong order. A shape that is hollowed can show its own insides in the wrong order too. What is clear casts no
+shadow.
 
 Changing the code? [`AGENTS.md`](AGENTS.md) says where things are, what to run and what to keep to, for people and for AI agents.
 
