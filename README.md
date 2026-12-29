@@ -51,7 +51,9 @@ requestAnimationFrame(function tick() { engine.frame(); requestAnimationFrame(ti
 | `build(extra)` | puts the sky, the ground and a pass for each material on the stage. `extra` is more [cobgl passes](https://github.com/cobolverse/cobgl#the-stage), such as your own COBOL material |
 | `engine.L` | SCENE's `LINKAGE SECTION`, as cobgl's JavaScript target has it: the whole scene graph, to read or change |
 | `engine.dials`, `engine.stage.turn(name, value)` | every `VALUE` with an 88 range, such as `EXPOSURE` or `WETNESS`, and a way to turn it without compiling |
+| `loadSources(base)` | the engine's COBOL as text, for `createEngine(canvas, { sources })` and `createCore`. Without it, `createEngine` fetches its own |
 | `createCore(sources)` | everything but the GPU, for tests and for the reference renderer |
+| `createMeter(gl)`, in `src/meter.js` | the frame meter of the demo pages: the time between frames, and the GPU's own where the browser gives it |
 | `createEngine(canvas, { direct, antialias, indexed, blend })` | `direct` (on) draws straight on the canvas, so `engine.stage.read()` has to come in the same task as the frame; `antialias` (off) smooths edges by multisampling; `indexed` (on) draws from the model's list of corners. Off, MESH is called three times a triangle, which SwiftShader runs faster for very dense meshes; `blend` (off) reads a texture seen small from two of its smaller copies and blends them, as three.js does, where off reads the nearest one |
 
 A material of your own is a pixel program that `COPY`s `SHADING`, `LIGHTS` and `AMBIENT`, fills in `SHADE-NORMAL`,
@@ -159,6 +161,8 @@ createLoop(({ seconds, step }) => {
 `pick` tests triangles on the CPU and knows the cast only, not the nodes of a glTF model. It reads no pixels back from
 the GPU, so it doesn't make the frame wait. [`test/pointing.test.mjs`](test/pointing.test.mjs) holds both programs to
 plain JavaScript and to what the reference renderer drew.
+
+Changing the code? [`AGENTS.md`](AGENTS.md) says where things are, what to run and what to keep to, for people and for AI agents.
 
 ## How do we know it's right?
 
