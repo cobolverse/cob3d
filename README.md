@@ -195,7 +195,7 @@ const hit = engine.pick(crowd, x, y);                             // { row, at, 
 | A crowd: thousands of rows of `CAST`, kept on the GPU until they change | [`CRAFT`](cobol/CRAFT.cob) draws it, as it does the cast | `createCrowd(shapes, { room, shape, forms, caster, name })` |
 | What can be seen through, painted from the back to the front, inside before outside | [`ORDER`](cobol/ORDER.cob) sorts it for the eye of each frame, [`SOLID`](cobol/SOLID.cob) is clear where the actor is | `clear` in a cast or a crowd with `forms: true`, which has its own `createOrder(owner)` for the sorting |
 | Words that stand in the world, lit as what they stand on, or glowing | [`INSCRIBE`](cobol/INSCRIBE.cob), [`INK`](cobol/INK.cob) | `createLetters(font)`, `createPrint(letters, { room })` |
-| Letters printed by a material, such as a number that is the row's own | [`PRINTING`](cobol/PRINTING.cpy), with [`PRINTWS`](cobol/PRINTWS.cpy) | `passes(sources, { pixel, books: letters.books(), values: letters.held() })` |
+| Letters printed by a material, such as a number that is the row's own | [`LETTERING`](cobol/LETTERING.cpy), with [`PRINTWS`](cobol/PRINTWS.cpy) | `passes(sources, { pixel, books: letters.books(), values: letters.held() })` |
 
 | | |
 |---|---|

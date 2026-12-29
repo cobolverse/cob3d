@@ -79,7 +79,7 @@
                COMPUTE LC-B = LC-B * SUN-LIT
            END-IF.
 
-       COPY PRINTING.
+       COPY LETTERING.
        COPY SHADOW.
        COPY LIGHTING REPLACING ==PERFORM DEVELOP-THE-FILM== BY
                                ==CONTINUE==

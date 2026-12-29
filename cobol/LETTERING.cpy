@@ -1,4 +1,4 @@
-      * PRINTING: letters on a surface, for any material. COPY it at
+      * LETTERING: letters on a surface, for any material. COPY it at
       * the end of the PROCEDURE DIVISION, with PRINTWS in LOCAL-
       * STORAGE, and LETTERS, SURFACE, LIGHTS, VIEW-SPREAD and FRAME
       * (SCREEN-H) in LINKAGE. MEASURE-THE-LETTERS once for a pixel,

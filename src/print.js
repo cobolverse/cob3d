@@ -6,7 +6,7 @@
 //   print.write('AISLE 7', [0, 4, 0], { size: 0.5, turn: turns.facing([0, 0, 1]), align: 'middle' });
 //   engine.build([...crowd.passes(engine.sources), ...print.passes(engine.sources)]);
 //
-// A material that prints COPYs LETTERS (LINKAGE), PRINTWS (LOCAL-STORAGE) and PRINTING (its paragraphs).
+// A material that prints COPYs LETTERS (LINKAGE), PRINTWS (LOCAL-STORAGE) and LETTERING (its paragraphs).
 import { ROW, card, noShadows } from './fx.js';
 
 const EM = 40, HIGH = 64, ACROSS = 16, FIRST = 32;

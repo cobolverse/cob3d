@@ -7,6 +7,7 @@ import { writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compile } from '../vendor/cobgl/src/cobgl.js';
+import { RESERVED } from '../vendor/cobgl/src/reserved.js';
 import { createCore, createCast, createCrowd, createLetters, createPrint, createShadows, turns, card } from '../src/cob3d.js';
 import { box, gem } from '../demo/effects.js';
 import { createStockroom, ITEMS } from '../demo/stockroom.js';
@@ -238,4 +239,10 @@ test('the stockroom: STOCK stacks the shelves, finds an item, and takes the chos
   const px = draw(c, sources, { width: W, height: H, seconds: 0, extra: room.passes(), more: { ...more } });
   let lit = 0; for (let i = 0; i < W * H; i++) if (px[i * 4] > 0.1) lit++;
   assert.ok(lit > W * H * 0.3 && px.every(Number.isFinite), `${lit} pixels lit`);
+});
+
+test('no copybook has a name that COBOL keeps for itself, so GnuCOBOL can COPY it', () => {
+  const crowd = createCrowd({ 1: box(1, 1, 1) }, { room: 1, forms: true }), print = createPrint(createLetters(blockFont()));
+  const names = [...Object.keys(sources.books), ...Object.keys(crowd.books()), ...Object.keys(print.passes(sources)[0].books)];
+  assert.ok(names.includes('LETTERING')); assert.deepEqual(names.filter(n => RESERVED.has(n)), []);
 });

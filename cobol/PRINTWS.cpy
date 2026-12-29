@@ -1,4 +1,4 @@
-      * PRINTWS: what PRINTING works with. Before READ-THE-LETTER, the
+      * PRINTWS: what LETTERING works with. Before READ-THE-LETTER, the
       * material says which cell of LETTERS, and where on it, from 0 to
       * 1 across and down, and LETTER-TALL, how high a cell is in the
       * world. LETTER-INK is how much of the pixel is ink.

@@ -20,7 +20,7 @@
 import { run, sync } from './tables.js';
 
 export const FX_PROGRAMS = ['BRIGHT', 'BLUR', 'FINISH', 'GLOWS', 'FLARE', 'CRAFT', 'SOLID', 'DEPTH', 'ORDER', 'INSCRIBE', 'INK'];
-export const FX_BOOKS = ['FILM', 'FILMWS', 'LOOK', 'SPARKLE', 'FLARES', 'FLARESWS', 'HANDED', 'SUNLIGHT', 'SHADOW', 'SHADOWWS', 'PRINTING', 'PRINTWS', 'INKED'];
+export const FX_BOOKS = ['FILM', 'FILMWS', 'LOOK', 'SPARKLE', 'FLARES', 'FLARESWS', 'HANDED', 'SUNLIGHT', 'SHADOW', 'SHADOWWS', 'LETTERING', 'PRINTWS', 'INKED'];
 
 /** How big a picture is declared: the most it can be. The GPU reads only what was drawn. */
 export const PICTURE = 4096;

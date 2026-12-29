@@ -183,6 +183,6 @@
                COMPUTE INKY = INKY * (1 - SOFT) + 0.45 * SOFT
            END-IF.
 
-       COPY PRINTING.
+       COPY LETTERING.
        COPY LIGHTING REPLACING ==PERFORM DEVELOP-THE-FILM== BY
                                ==CONTINUE==.
