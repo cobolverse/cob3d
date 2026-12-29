@@ -12,14 +12,15 @@ export function cpu(source, books, file) {
   const tables = new Map(made.linkage.filter(r => r.fields.some(f => f.dims?.length)).map(r => [r.name, r.fields]));
   const seen = new WeakMap();
   function put(values) {
-    for (const [name, v] of Object.entries(values)) {
+    for (const [name, given] of Object.entries(values)) {
+      const v = given?.data ?? given, mark = given?.data ? `${given.version}` : v;
       if (tables.has(name)) {
         if (seen.get(L) === undefined) seen.set(L, new Map());
         const done = seen.get(L);
-        if (done.get(name) === v) continue;
+        if (done.get(name) === mark) continue;
         const fields = tables.get(name), k = fields.length;
         fields.forEach((f, j) => { const key = under(f.name), n = L[key].length, a = new Float64Array(n); for (let i = 0; i < n && i * k + j < v.length; i++) a[i] = v[i * k + j]; L[key] = a; });
-        done.set(name, v);
+        done.set(name, mark);
       } else if (under(name) in L) L[under(name)] = v;
     }
   }
@@ -58,7 +59,9 @@ export function draw(core, sources, { width = 160, height = 90, seconds = 1, ext
     }
     return out;
   }
-  for (const pass of core.list(extra)) {
+  const list = core.list(extra), times = n => (typeof n === 'function' ? n() : n);
+  for (const pass of list) pass.ready?.(values);
+  for (const pass of list) {
     const target = picture((pass.to ?? 'SCREEN').toUpperCase(), pass.scale ?? 1), { w, h, color, depth } = target;
     const books = { ...sources.books, ...core.books, ...pass.books };
     const own = { ...values, ...pass.values, 'SCREEN-W': w, 'SCREEN-H': h };
@@ -81,9 +84,9 @@ export function draw(core, sources, { width = 160, height = 90, seconds = 1, ext
     const clip = ['CLIP_X', 'CLIP_Y', 'CLIP_Z', 'CLIP_W'];
     // With a list of corners, as the GPU draws it, VERTEX-NO is each number in the list.
     const corner = k => { vertex.L.VERTEX_NO = pass.indices ? pass.indices[(pass.first ?? 0) + k] : k; vertex.RUN(); return { c: clip.map(k => vertex.L[k]), v: outs.map(k => vertex.L[k]) }; };
-    for (let n = 0; n < (pass.instances ?? 1); n++) {
+    for (let n = 0; n < (times(pass.instances) ?? 1); n++) {
       vertex.L.INSTANCE_NO = n;
-      for (let t = 0; t + 2 < pass.count; t += 3) {
+      for (let t = 0; t + 2 < times(pass.count); t += 3) {
         let poly = [corner(t), corner(t + 1), corner(t + 2)];
         poly = nearClip(poly);
         if (poly.length < 3) continue;
